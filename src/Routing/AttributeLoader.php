@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Lyxvo\Routing;
 
 use Lyxvo\Routing\Attribute\AllowCrossOrigin;
+use Lyxvo\Routing\Attribute\Cache;
 use Lyxvo\Routing\Attribute\Middleware;
 use Lyxvo\Routing\Attribute\Prefix;
 use Lyxvo\Routing\Attribute\Route;
@@ -60,6 +61,7 @@ final class AttributeLoader
         $prefix = $prefix?->newInstance();
         $classMiddleware = self::middlewareOf($ref);
         $classAllowsCrossOrigin = $ref->getAttributes(AllowCrossOrigin::class) !== [];
+        $classCache = self::cacheOf($ref);
 
         $count = 0;
         foreach ($ref->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
@@ -76,11 +78,33 @@ final class AttributeLoader
                     name: $route->name !== null ? ($prefix->name ?? '') . $route->name : null,
                     middleware: array_values(array_unique([...$classMiddleware, ...self::middlewareOf($method), ...$route->middleware])),
                     allowCrossOrigin: $classAllowsCrossOrigin || $method->getAttributes(AllowCrossOrigin::class) !== [],
+                    cache: self::cacheOf($method) ?? $classCache,
                 ));
                 $count++;
             }
         }
         return $count;
+    }
+
+    /**
+     * @param ReflectionClass<object>|ReflectionMethod $ref
+     * @return array{ttl: int, tags: list<string>, vary: list<string>}|null
+     */
+    private static function cacheOf(ReflectionClass|ReflectionMethod $ref): ?array
+    {
+        $cache = ($ref->getAttributes(Cache::class)[0] ?? null)?->newInstance();
+        if ($cache === null) {
+            return null;
+        }
+        if ($cache->ttl < 1) {
+            throw new RouteException('#[Cache] needs a ttl of at least 1 second.');
+        }
+        foreach ([...$cache->tags, ...$cache->vary] as $item) {
+            if (preg_match('/^[A-Za-z0-9_.:-]+$/D', $item) !== 1) {
+                throw new RouteException("Invalid #[Cache] tag or header \"{$item}\": use letters, digits and _ . : -");
+            }
+        }
+        return ['ttl' => $cache->ttl, 'tags' => $cache->tags, 'vary' => $cache->vary];
     }
 
     /**

@@ -9,6 +9,7 @@ use Lyxvo\Config\Config;
 use Lyxvo\Config\Env;
 use Lyxvo\Container\Container;
 use Lyxvo\Database\DatabaseProvider;
+use Lyxvo\Http\EdgeCache;
 use Lyxvo\Http\HttpException;
 use Lyxvo\Http\Middleware\CrossOriginProtection;
 use Lyxvo\Http\Middleware\Middleware;
@@ -42,6 +43,9 @@ final class Application
     private readonly Pipeline $pipeline;
     private readonly HandlerInvoker $invoker;
     private readonly ExceptionHandler $exceptions;
+    private readonly EdgeCache $edge;
+    /** Whether Lyxvo Server's edge cache sits in front (workers) or not (php -S, tests). */
+    private readonly bool $edgeEnabled;
 
     /** @var list<class-string<Middleware>> */
     private readonly array $middleware;
@@ -61,6 +65,9 @@ final class Application
         $this->container->instance(ExceptionHandler::class, $this->exceptions);
         $this->pipeline = new Pipeline($this->container, $this->exceptions->render(...));
         $this->invoker = new HandlerInvoker($this->container);
+        $this->edge = new EdgeCache($basePath . '/storage/framework/lyxvo-server.json');
+        $this->container->instance(EdgeCache::class, $this->edge);
+        $this->edgeEnabled = $config->bool('edge.enabled', getenv('LYXVO_WORKER') === '1');
 
         $mw = [];
         foreach ((array) $config->get('app.middleware', [SecurityHeaders::class, CrossOriginProtection::class]) as $class) {
@@ -100,14 +107,29 @@ final class Application
         }
         $middleware = [...$this->middleware, ...($route->middleware ?? [])];
 
-        return $this->pipeline->run($request, $middleware, function (Request $request) use ($result, $route): Response {
-            if ($route === null) {
-                throw $result->status === 405
-                    ? new HttpException(405, '', ['allow' => implode(', ', $result->allowed)])
-                    : new HttpException(404);
-            }
-            return $this->invoker->invoke($route, $request);
-        });
+        $this->edge->begin();
+        try {
+            $response = $this->pipeline->run($request, $middleware, function (Request $request) use ($result, $route): Response {
+                if ($route === null) {
+                    throw $result->status === 405
+                        ? new HttpException(405, '', ['allow' => implode(', ', $result->allowed)])
+                        : new HttpException(404);
+                }
+                $response = $this->invoker->invoke($route, $request);
+                $cache = $route->cache;
+                if ($cache !== null && $this->edgeEnabled && in_array($request->method, ['GET', 'HEAD'], true)
+                    && $response->header('x-lyxvo-cache') === null && in_array($response->status, [200, 203, 301, 308], true)) {
+                    $response = $response->cacheAtEdge($cache['ttl'], $cache['tags'], $cache['vary']);
+                }
+                return $response;
+            });
+        } finally {
+            $purge = $this->edge->end();
+        }
+        if (!$this->edgeEnabled) {
+            return $response->header('x-lyxvo-cache') === null ? $response : $response->withoutHeader('x-lyxvo-cache');
+        }
+        return $purge === null ? $response : $response->withHeader('x-lyxvo-purge', $purge);
     }
 
     public function routeCachePath(): string

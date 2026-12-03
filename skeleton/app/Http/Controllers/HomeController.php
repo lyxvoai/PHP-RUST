@@ -7,12 +7,15 @@ namespace App\Http\Controllers;
 use Lyxvo\Foundation\Application;
 use Lyxvo\Http\Request;
 use Lyxvo\Http\Response;
+use Lyxvo\Routing\Attribute\Cache;
 use Lyxvo\Routing\Attribute\Get;
 use Lyxvo\View\View;
 
 final class HomeController
 {
+    /** Same page for every visitor: Lyxvo Server serves it from memory for 60 seconds. */
     #[Get('/', name: 'home')]
+    #[Cache(ttl: 60, tags: ['home'])]
     public function index(View $view): Response
     {
         return $view->response('home', [

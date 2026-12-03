@@ -87,6 +87,45 @@ final class LyxvoServerTest extends TestCase
         }
     }
 
+    public function testEdgeCacheServesPagesWithoutPhp(): void
+    {
+        (new \Lyxvo\Http\EdgeCache(realpath(self::SKELETON) . '/storage/framework/lyxvo-server.json'))->purge('*');
+        [$status, $first, $body] = self::get('/');
+        self::assertSame(200, $status);
+        self::assertSame('MISS', $first['x-lyxvo-cache'] ?? null);
+        self::assertArrayNotHasKey('x-lyxvo-purge', $first);
+
+        $hit = null;
+        for ($i = 0; $i < 50 && ($hit['x-lyxvo-cache'] ?? null) !== 'HIT'; $i++) {
+            usleep(10_000); // stored in the background
+            [, $hit, $hitBody] = self::get('/');
+        }
+        self::assertSame('HIT', $hit['x-lyxvo-cache'] ?? null);
+        self::assertSame($body, $hitBody);
+        self::assertArrayHasKey('age', $hit);
+        self::assertSame('nosniff', $hit['x-content-type-options'] ?? null, 'security headers on hits too');
+
+        [, $br] = self::get('/', ['Accept-Encoding: br']);
+        // Pages of 512 bytes or more are also kept as brotli/gzip; this one is smaller.
+        self::assertSame(strlen($body) >= 512 ? 'br' : null, $br['content-encoding'] ?? null);
+
+        // Signed-in visitors and API clients never get the shared copy.
+        [, $private] = self::get('/', ['Cookie: lyxvo_session=' . str_repeat('a', 64)]);
+        self::assertSame('BYPASS', $private['x-lyxvo-cache'] ?? null);
+        [, $api] = self::get('/', ['Authorization: Bearer x']);
+        self::assertSame('BYPASS', $api['x-lyxvo-cache'] ?? null);
+
+        // Purge from outside a request (CLI, queue) through the control file.
+        $edge = new \Lyxvo\Http\EdgeCache(realpath(self::SKELETON) . '/storage/framework/lyxvo-server.json');
+        self::assertGreaterThanOrEqual(1, $edge->purge('home'));
+        [, $after] = self::get('/');
+        self::assertSame('MISS', $after['x-lyxvo-cache'] ?? null);
+
+        // The control endpoint is invisible without the secret.
+        [$status] = self::get('/_lyxvo/purge', ['x-lyxvo-secret: wrong'], 'POST');
+        self::assertSame(404, $status);
+    }
+
     public function testSecurityHeadersAndLimits(): void
     {
         [$status, $headers] = self::get('/health');
@@ -98,9 +137,10 @@ final class LyxvoServerTest extends TestCase
     }
 
     /** @return array{0: int, 1: array<string, string>, 2: string} */
-    private static function get(string $path): array
+    /** @param list<string> $headers */
+    private static function get(string $path, array $headers = [], string $method = 'GET'): array
     {
-        $ctx = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5]]);
+        $ctx = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5, 'method' => $method, 'header' => implode("\r\n", $headers)]]);
         $body = (string) file_get_contents(self::$base . $path, false, $ctx);
         $status = 0;
         $headers = [];

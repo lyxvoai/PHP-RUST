@@ -52,10 +52,11 @@ run() { # name path [header]
             $r["latencyPercentiles"]["p50"] * 1000, $r["latencyPercentiles"]["p99"] * 1000);' "$1"
 }
 
-echo "| Endpoint | Req/s | OK responses | p50 ms | p99 ms |"
+echo "| Endpoint | Req/s | 2xx/3xx | p50 ms | p99 ms |"
 echo "|---|---:|---:|---:|---:|"
 run "static small.json (Rust)" /small.json
 run "static app.css, br (Rust)" /app.css "accept-encoding: br"
-run "/health JSON (PHP)" /health
-run "/ Lyxvo View page (PHP)" /
-run "404 (PHP)" /nope
+run "/health JSON (PHP worker)" /health
+run "/ page, rendered by PHP every time" / "cookie: lyxvo_session=$(printf 'a%.0s' $(seq 64))"
+run "/ page with #[Cache] (Lyxvo Edge Cache)" /
+run "404 (PHP worker)" /nope

@@ -8,6 +8,7 @@
 //! lyxvo-server --root . --listen 0.0.0.0:8080 --workers 8
 //! ```
 
+mod edge;
 mod pool;
 mod protocol;
 mod statics;
@@ -73,6 +74,16 @@ struct Args {
     /// Log every request (method, path, status, time). Off by default: it costs throughput.
     #[arg(long, env = "LYXVO_ACCESS_LOG", default_value_t = false)]
     access_log: bool,
+    /// Memory for Lyxvo Edge Cache in MiB (0 turns it off).
+    #[arg(long, env = "LYXVO_EDGE_CACHE_MB", default_value_t = 64)]
+    edge_cache_mb: usize,
+    /// Requests carrying this cookie skip the edge cache (repeatable).
+    #[arg(
+        long = "edge-bypass-cookie",
+        env = "LYXVO_EDGE_BYPASS_COOKIE",
+        default_value = "lyxvo_session"
+    )]
+    edge_bypass_cookies: Vec<String>,
     /// Run workers without OPcache and JIT (they are on by default).
     #[arg(long, env = "LYXVO_NO_JIT", default_value_t = false)]
     no_jit: bool,
@@ -80,6 +91,8 @@ struct Args {
 
 struct App {
     pool: Arc<Pool>,
+    edge: Option<Arc<edge::EdgeCache>>,
+    control_secret: Option<String>,
     statics: Option<statics::StaticFiles>,
     max_body: usize,
     hsts: bool,
@@ -133,8 +146,20 @@ async fn run(args: Args) -> Result<(), String> {
         workers,
     )
     .await?;
+    let control_secret = random_hex(32);
+    let control_file = root.join("storage/framework/lyxvo-server.json");
+    if let Some(secret) = &control_secret {
+        write_control_file(&control_file, args.listen, secret);
+    }
     let app = Arc::new(App {
         pool,
+        edge: (args.edge_cache_mb > 0).then(|| {
+            Arc::new(edge::EdgeCache::new(
+                args.edge_cache_mb * 1024 * 1024,
+                args.edge_bypass_cookies.clone(),
+            ))
+        }),
+        control_secret,
         statics: public.map(statics::StaticFiles::new),
         max_body: args.max_body,
         hsts: args.hsts,
@@ -187,6 +212,7 @@ async fn run(args: Args) -> Result<(), String> {
         }
     }
     drop(listener);
+    let _ = std::fs::remove_file(&control_file);
     tokio::select! {
         _ = graceful.shutdown() => {}
         _ = tokio::time::sleep(Duration::from_secs(30)) => tracing::warn!("forced shutdown after 30s"),
@@ -234,6 +260,9 @@ async fn handle(
 }
 
 async fn route(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<Body> {
+    if req.uri().path().starts_with("/_lyxvo/") {
+        return control(app, req, peer).await;
+    }
     if let Some(files) = &app.statics {
         if matches!(*req.method(), Method::GET | Method::HEAD) {
             if let Some(file) = files.lookup(req.uri().path()).await {
@@ -241,6 +270,18 @@ async fn route(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<
                     .await
                     .unwrap_or_else(|_| error(StatusCode::INTERNAL_SERVER_ERROR));
             }
+        }
+    }
+
+    let edge_key = app.edge.as_ref().and_then(|edge| {
+        edge.applies(req.method(), req.headers()).then(|| {
+            let pq = req.uri().path_and_query().map_or("/", |pq| pq.as_str());
+            edge::EdgeCache::base_key(req.headers(), pq)
+        })
+    });
+    if let (Some(edge), Some(key)) = (&app.edge, &edge_key) {
+        if let Some(hit) = edge.get(key, req.headers()) {
+            return from_edge(&hit, req.headers());
         }
     }
 
@@ -295,7 +336,27 @@ async fn route(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<
     };
 
     match app.pool.dispatch(&wire, body).await {
-        Ok((meta, body)) => to_response(meta, body),
+        Ok((meta, body)) => {
+            let (mut resp, body, internal) = to_response(meta, body);
+            if let Some(edge) = &app.edge {
+                if let Some(tags) = &internal.purge {
+                    edge.purge(tags.split(','));
+                }
+                if let Some(directive) = internal.cache.as_deref().and_then(edge::Directive::parse)
+                {
+                    let state = match &edge_key {
+                        Some(key) if parts.method == Method::GET => {
+                            store(edge, key.clone(), &parts.headers, directive, &resp, body);
+                            "MISS"
+                        }
+                        _ => "BYPASS",
+                    };
+                    resp.headers_mut()
+                        .insert("x-lyxvo-cache", HeaderValue::from_static(state));
+                }
+            }
+            resp
+        }
         Err(DispatchError::Busy) => error(StatusCode::SERVICE_UNAVAILABLE),
         Err(DispatchError::Timeout) => error(StatusCode::GATEWAY_TIMEOUT),
         Err(DispatchError::Crashed) => error(StatusCode::BAD_GATEWAY),
@@ -313,12 +374,21 @@ const HOP_BY_HOP: [&str; 8] = [
     "content-length",
 ];
 
-fn to_response(meta: protocol::WireResponse, body: Bytes) -> Response<Body> {
+/// Instructions from PHP to Lyxvo Server; never sent to clients.
+#[derive(Default)]
+struct Internal {
+    cache: Option<String>,
+    purge: Option<String>,
+}
+
+/// The response, its body bytes (kept for the edge cache) and PHP's instructions.
+fn to_response(meta: protocol::WireResponse, body: Bytes) -> (Response<Body>, Bytes, Internal) {
     let status = StatusCode::from_u16(meta.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let mut resp = Response::builder()
         .status(status)
-        .body(statics::full(body))
+        .body(statics::full(body.clone()))
         .unwrap();
+    let mut internal = Internal::default();
     let h = resp.headers_mut();
     for (k, v) in meta.headers {
         let Ok(name) = HeaderName::from_bytes(k.as_bytes()) else {
@@ -327,12 +397,183 @@ fn to_response(meta: protocol::WireResponse, body: Bytes) -> Response<Body> {
         if HOP_BY_HOP.contains(&name.as_str()) {
             continue;
         }
+        if name == edge::DIRECTIVE {
+            internal.cache = Some(v);
+            continue;
+        }
+        if name == edge::PURGE {
+            internal.purge = Some(v);
+            continue;
+        }
         // HeaderValue rejects CR/LF, so a worker cannot split a response.
         if let Ok(value) = HeaderValue::from_str(&v) {
             h.append(name, value);
         }
     }
+    (resp, body, internal)
+}
+
+/// Keep a PHP answer in the edge cache, compressing it in the background.
+fn store(
+    edge: &Arc<edge::EdgeCache>,
+    key: String,
+    req_headers: &hyper::HeaderMap,
+    directive: edge::Directive,
+    resp: &Response<Body>,
+    body: Bytes,
+) {
+    let headers: Vec<(HeaderName, HeaderValue)> = resp
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let status = resp.status();
+    if !edge::storable(status, &headers) {
+        return;
+    }
+    let compress = body.len() >= 512
+        && resp
+            .headers()
+            .get(hyper::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|ct| statics::compressible(ct.split(';').next().unwrap_or("").trim()));
+    let mut vary_headers = hyper::HeaderMap::new();
+    for name in &directive.vary {
+        if let (Ok(n), Some(v)) = (
+            HeaderName::from_bytes(name.as_bytes()),
+            req_headers.get(name.as_str()),
+        ) {
+            vary_headers.insert(n, v.clone());
+        }
+    }
+    let edge = Arc::clone(edge);
+    tokio::task::spawn_blocking(move || {
+        let (gzip, br) = if compress {
+            (
+                statics::gzip(&body).filter(|z| z.len() < body.len()),
+                statics::brotli(&body).filter(|z| z.len() < body.len()),
+            )
+        } else {
+            (None, None)
+        };
+        edge.put(
+            &key,
+            &vary_headers,
+            &directive,
+            edge::Answer {
+                status,
+                headers,
+                body,
+                gzip,
+                br,
+            },
+        );
+    });
+}
+
+/// Answer from the edge cache, picking brotli or gzip when the client takes it.
+fn from_edge(hit: &edge::Entry, req_headers: &hyper::HeaderMap) -> Response<Body> {
+    let accept = req_headers
+        .get(hyper::header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let (body, encoding) = match (&hit.br, &hit.gzip) {
+        (Some(br), _) if statics::accepts(accept, "br") => (br.clone(), Some("br")),
+        (_, Some(gz)) if statics::accepts(accept, "gzip") => (gz.clone(), Some("gzip")),
+        _ => (hit.body.clone(), None),
+    };
+    let mut resp = Response::builder()
+        .status(hit.status)
+        .body(statics::full(body))
+        .unwrap();
+    let h = resp.headers_mut();
+    for (k, v) in &hit.headers {
+        h.append(k.clone(), v.clone());
+    }
+    if let Some(e) = encoding {
+        h.insert(hyper::header::CONTENT_ENCODING, HeaderValue::from_static(e));
+    }
+    if hit.gzip.is_some() || hit.br.is_some() {
+        h.append(
+            hyper::header::VARY,
+            HeaderValue::from_static("accept-encoding"),
+        );
+    }
+    h.insert(hyper::header::AGE, HeaderValue::from(hit.age()));
+    h.insert("x-lyxvo-cache", HeaderValue::from_static("HIT"));
     resp
+}
+
+/// `POST /_lyxvo/purge` with `x-lyxvo-secret`, from this machine only.
+/// Everything else under /_lyxvo/ looks like it does not exist.
+async fn control(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<Body> {
+    let authorized = peer.ip().is_loopback()
+        && req.method() == Method::POST
+        && req.uri().path() == "/_lyxvo/purge"
+        && app.control_secret.as_deref().is_some_and(|secret| {
+            req.headers()
+                .get("x-lyxvo-secret")
+                .is_some_and(|given| constant_time_eq(given.as_bytes(), secret.as_bytes()))
+        });
+    if !authorized {
+        return error(StatusCode::NOT_FOUND);
+    }
+    let body = match Limited::new(req.into_body(), 64 * 1024).collect().await {
+        Ok(b) => b.to_bytes(),
+        Err(_) => return error(StatusCode::BAD_REQUEST),
+    };
+    let tags = String::from_utf8_lossy(&body);
+    let purged = app.edge.as_ref().map_or(0, |e| e.purge(tags.split(',')));
+    Response::builder()
+        .header(hyper::header::CONTENT_TYPE, "application/json")
+        .body(statics::full(format!("{{\"purged\":{purged}}}")))
+        .unwrap()
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn random_hex(n: usize) -> Option<String> {
+    use std::io::Read;
+    let mut buf = vec![0u8; n];
+    std::fs::File::open("/dev/urandom")
+        .ok()?
+        .read_exact(&mut buf)
+        .ok()?;
+    Some(buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Tell PHP (CLI, queue workers) how to purge the edge cache. Readable by the owner only.
+fn write_control_file(path: &std::path::Path, listen: SocketAddr, secret: &str) {
+    let port = listen.port();
+    let host = if listen.is_ipv6() {
+        "[::1]"
+    } else {
+        "127.0.0.1"
+    };
+    let json = format!(
+        "{{\"purge_url\":\"http://{host}:{port}/_lyxvo/purge\",\"secret\":\"{secret}\",\"pid\":{}}}\n",
+        std::process::id()
+    );
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("json.tmp");
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let written = opts
+        .open(&tmp)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, json.as_bytes()))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(e) = written {
+        tracing::warn!(
+            "cannot write {}: {e} (edge cache purges from the CLI will not work)",
+            path.display()
+        );
+    }
 }
 
 fn error(status: StatusCode) -> Response<Body> {
