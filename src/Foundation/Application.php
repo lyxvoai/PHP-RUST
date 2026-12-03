@@ -16,6 +16,7 @@ use Lyxvo\Http\Middleware\Pipeline;
 use Lyxvo\Http\Middleware\SecurityHeaders;
 use Lyxvo\Http\Request;
 use Lyxvo\Http\Response;
+use Lyxvo\Queue\QueueProvider;
 use Lyxvo\Realtime\RealtimeProvider;
 use Lyxvo\Routing\AttributeLoader;
 use Lyxvo\Routing\Router;
@@ -34,7 +35,7 @@ final class Application
     public const string VERSION = '0.1.0';
 
     /** Built-in plugins, registered before the app's own providers. */
-    private const array CORE_PROVIDERS = [DatabaseProvider::class, AuthProvider::class, ViewProvider::class, RealtimeProvider::class];
+    private const array CORE_PROVIDERS = [DatabaseProvider::class, AuthProvider::class, QueueProvider::class, ViewProvider::class, RealtimeProvider::class];
 
     public readonly Container $container;
     public readonly Router $router;
