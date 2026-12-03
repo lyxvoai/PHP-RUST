@@ -15,8 +15,17 @@ over the limit closes the worker.
 The worker boots the application and writes one JSON frame:
 
 ```json
-{"ready": true, "php": "8.6.0", "lyxvo": "0.1.0", "native": true, "warnings": []}
+{"ready": true, "php": "8.6.0", "lyxvo": "0.1.0", "native": true, "warnings": [],
+ "guards": {"routes": [{"methods": ["POST"], "path": "/login", "limit": {"max": 20, "per": 60}, "auth": false}],
+            "login_path": "/login", "session_cookie": "lyxvo_session"}}
 ```
+
+`guards` (optional) lists routes with `#[RateLimit]` (`limit`, per client
+IP over `per` seconds) or the `Authenticate` middleware (`auth`). The server
+enforces them before taking a worker: 429 with `Retry-After`, or, when the
+session cookie and `Authorization` are both missing, 401 JSON for API
+requests and a redirect to `login_path` otherwise. PHP keeps its own checks,
+so the guard only ever answers earlier, never more permissively.
 
 `warnings` holds PHP security notices (missing patch release, risky
 `php.ini`), which the server logs. A worker that does not report ready
@@ -53,6 +62,22 @@ Two frames: JSON meta, then the raw body.
 The server drops hop-by-hop headers (`connection`, `transfer-encoding`,
 `content-length`, …), refuses header values containing CR/LF, sets
 `content-length` itself, and adds missing security headers.
+
+### Internal headers
+
+These are read and removed by the server; clients never see them.
+
+- `x-lyxvo-cache: ttl=60; tags=products,home; vary=accept-language` asks
+  Lyxvo Edge Cache to keep this answer (only for GET/HEAD without the
+  session cookie or `Authorization`, and never when the answer sets cookies
+  or is private). Clients get `x-lyxvo-cache: HIT`, `MISS` or `BYPASS`.
+- `x-lyxvo-purge: products,home` (or `*`) drops stored answers with those
+  tags.
+
+Outside a request (CLI, queue jobs) PHP purges through
+`POST /_lyxvo/purge` with the secret from
+`storage/framework/lyxvo-server.json` (mode 0600) in `x-lyxvo-secret`; the
+endpoint only answers connections from the same machine.
 
 ## Lifecycle
 

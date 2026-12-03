@@ -37,6 +37,20 @@ final class Frame
         self::writeAll($stream, pack('N', strlen($data)) . $data);
     }
 
+    /**
+     * Several frames in one write (one system call, one wake-up on the other side).
+     *
+     * @param resource $stream
+     */
+    public static function writeMany($stream, string ...$frames): void
+    {
+        $out = '';
+        foreach ($frames as $data) {
+            $out .= pack('N', strlen($data)) . $data;
+        }
+        self::writeAll($stream, $out);
+    }
+
     /** @param resource $stream */
     private static function readExact($stream, int $len, bool $allowEof): ?string
     {

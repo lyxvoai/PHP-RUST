@@ -16,6 +16,7 @@ use Lyxvo\Routing\Attribute\Delete;
 use Lyxvo\Routing\Attribute\Get;
 use Lyxvo\Routing\Attribute\Middleware;
 use Lyxvo\Routing\Attribute\Post;
+use Lyxvo\Routing\Attribute\RateLimit;
 use Lyxvo\Security\RateLimiter;
 use Lyxvo\Validation\ValidationException;
 use Lyxvo\View\View;
@@ -43,6 +44,7 @@ final class AuthController
     }
 
     #[Post('/login')]
+    #[RateLimit(max: 20, per: 60)]
     public function login(Request $request, LoginInput $input): Response
     {
         $user = $this->auth->attempt($request, mb_strtolower(trim($input->email)), $input->password);
@@ -62,6 +64,7 @@ final class AuthController
     }
 
     #[Post('/register')]
+    #[RateLimit(max: 10, per: 60)]
     public function register(Request $request, RegisterInput $input, RateLimiter $limiter): Response
     {
         $limiter->hit('register:' . $request->ip(), 10, 3600);

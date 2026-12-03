@@ -161,6 +161,41 @@ final class Response
     }
 
     /**
+     * Let Lyxvo Edge Cache keep this answer for $ttl seconds (see the
+     * #[Cache] attribute). Ignored for private answers.
+     *
+     * @param list<string> $tags
+     * @param list<string> $vary request headers the answer depends on
+     */
+    #[\NoDiscard('Response is immutable; use the returned copy.')]
+    public function cacheAtEdge(int $ttl, array $tags = [], array $vary = []): self
+    {
+        if ($ttl < 1) {
+            throw new \InvalidArgumentException('Edge cache ttl must be at least 1 second.');
+        }
+        foreach ([...$tags, ...$vary] as $item) {
+            if (preg_match('/^[A-Za-z0-9_.:-]+$/D', $item) !== 1) {
+                throw new \InvalidArgumentException("Invalid edge cache tag or header \"{$item}\".");
+            }
+        }
+        $directive = "ttl={$ttl}";
+        if ($tags !== []) {
+            $directive .= '; tags=' . implode(',', $tags);
+        }
+        if ($vary !== []) {
+            $directive .= '; vary=' . implode(',', $vary);
+        }
+        $response = $this->withHeader('x-lyxvo-cache', $directive);
+        if ($response->header('cache-control') === null) {
+            $response = $response->withHeader('cache-control', "public, max-age=0, s-maxage={$ttl}");
+        }
+        if ($vary !== []) {
+            $response = $response->withAddedHeader('vary', implode(', ', $vary));
+        }
+        return $response;
+    }
+
+    /**
      * @return array{status: int, headers: list<array{0: string, 1: string}>}
      */
     public function toWire(): array

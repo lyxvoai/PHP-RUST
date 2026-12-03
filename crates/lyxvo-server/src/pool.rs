@@ -24,6 +24,8 @@ pub struct WorkerConfig {
     pub max_requests: u64,
     pub request_timeout: Duration,
     pub boot_timeout: Duration,
+    /// Extra `php` arguments placed before the script (OPcache/JIT settings).
+    pub php_args: Vec<String>,
 }
 
 pub struct Worker {
@@ -50,6 +52,7 @@ impl Worker {
     pub async fn spawn(cfg: &WorkerConfig) -> Result<(Self, Ready), String> {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let mut child = Command::new(&cfg.php)
+            .args(&cfg.php_args)
             .arg(&cfg.script)
             .arg("worker")
             .current_dir(&cfg.root)
@@ -94,13 +97,8 @@ impl Worker {
         ))
     }
 
-    async fn call(
-        &mut self,
-        req: &WireRequest,
-        body: &[u8],
-    ) -> std::io::Result<(WireResponse, Bytes)> {
-        let meta = serde_json::to_vec(req)?;
-        protocol::write_frame(&mut self.stdin, &meta).await?;
+    async fn call(&mut self, meta: &[u8], body: &[u8]) -> std::io::Result<(WireResponse, Bytes)> {
+        protocol::write_frame(&mut self.stdin, meta).await?;
         protocol::write_frame(&mut self.stdin, body).await?;
         self.stdin.flush().await?;
         let meta = protocol::read_frame(&mut self.stdout, MAX_META).await?;
@@ -120,7 +118,7 @@ pub struct Pool {
 impl Pool {
     /// Start `size` workers. Fails if the first one cannot boot, so a broken
     /// application is reported at start-up instead of on the first request.
-    pub async fn start(cfg: WorkerConfig, size: usize) -> Result<Arc<Self>, String> {
+    pub async fn start(cfg: WorkerConfig, size: usize) -> Result<(Arc<Self>, Ready), String> {
         let size = size.max(1);
         let (tx, rx) = async_channel::bounded(size);
         let cfg = Arc::new(cfg);
@@ -134,7 +132,7 @@ impl Pool {
         for _ in 1..size {
             pool.respawn();
         }
-        Ok(pool)
+        Ok((pool, ready))
     }
 
     fn respawn(self: &Arc<Self>) {
@@ -157,16 +155,33 @@ impl Pool {
         });
     }
 
+    /// Send a request to a free worker.
+    ///
+    /// The exchange runs in its own task: when the client goes away and this
+    /// future is dropped, the worker still finishes the request and returns
+    /// to the pool instead of being lost.
     pub async fn dispatch(
         self: &Arc<Self>,
         req: &WireRequest,
-        body: &[u8],
+        body: Bytes,
+    ) -> Result<(WireResponse, Bytes), DispatchError> {
+        let meta = serde_json::to_vec(req).map_err(|_| DispatchError::Crashed)?;
+        let pool = Arc::clone(self);
+        tokio::spawn(async move { pool.exchange(meta, body).await })
+            .await
+            .unwrap_or(Err(DispatchError::Crashed))
+    }
+
+    async fn exchange(
+        self: &Arc<Self>,
+        meta: Vec<u8>,
+        body: Bytes,
     ) -> Result<(WireResponse, Bytes), DispatchError> {
         let mut worker = timeout(self.cfg.request_timeout, self.rx.recv())
             .await
             .map_err(|_| DispatchError::Busy)?
             .map_err(|_| DispatchError::Busy)?;
-        match timeout(self.cfg.request_timeout, worker.call(req, body)).await {
+        match timeout(self.cfg.request_timeout, worker.call(&meta, &body)).await {
             Ok(Ok(out)) => {
                 worker.served += 1;
                 if worker.served >= self.cfg.max_requests {

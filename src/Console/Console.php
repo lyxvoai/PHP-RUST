@@ -36,6 +36,7 @@ final class Console
             Command\MigrateStatusCommand::class,
             Command\MakeMigrationCommand::class,
             Command\MakeAuthCommand::class,
+            Command\MakeRustCommand::class,
             Command\QueueWorkCommand::class,
             Command\QueueInstallCommand::class,
             Command\QueueFailedCommand::class,

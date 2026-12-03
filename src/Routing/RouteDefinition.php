@@ -7,7 +7,7 @@ namespace Lyxvo\Routing;
 use Closure;
 
 /**
- * @phpstan-type RouteArray array{methods: list<string>, path: string, handler: array{0: class-string, 1: string}, name: ?string, middleware: list<class-string>, allowCrossOrigin: bool}
+ * @phpstan-type RouteArray array{methods: list<string>, path: string, handler: array{0: class-string, 1: string}, name: ?string, middleware: list<class-string>, allowCrossOrigin: bool, cache: array{ttl: int, tags: list<string>, vary: list<string>}|null, rateLimit: array{max: int, per: int}|null}
  *
  * One registered route. Handlers are either `[ControllerClass, 'method']`
  * (cacheable) or a closure (handy for small apps and tests).
@@ -26,6 +26,10 @@ final class RouteDefinition
         public readonly ?string $name = null,
         public readonly array $middleware = [],
         public readonly bool $allowCrossOrigin = false,
+        /** @var array{ttl: int, tags: list<string>, vary: list<string>}|null Lyxvo Edge Cache settings */
+        public readonly ?array $cache = null,
+        /** @var array{max: int, per: int}|null requests per seconds per client IP */
+        public readonly ?array $rateLimit = null,
     ) {
     }
 
@@ -54,6 +58,8 @@ final class RouteDefinition
             'name' => $this->name,
             'middleware' => $this->middleware,
             'allowCrossOrigin' => $this->allowCrossOrigin,
+            'cache' => $this->cache,
+            'rateLimit' => $this->rateLimit,
         ];
     }
 

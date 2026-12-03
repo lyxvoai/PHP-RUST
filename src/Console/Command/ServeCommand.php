@@ -65,6 +65,8 @@ final class ServeCommand implements Command
     {
         $candidates = [
             getenv('LYXVO_SERVER') ?: null,
+            // The app's own server with routes in Rust (php lyxvo make:rust).
+            $root . '/rust/target/release/lyxvo-app',
             $root . '/vendor/bin/lyxvo-server',
             $root . '/bin/lyxvo-server',
             $root . '/target/release/lyxvo-server',

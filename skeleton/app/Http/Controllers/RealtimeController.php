@@ -11,6 +11,7 @@ use Lyxvo\Realtime\Realtime;
 use Lyxvo\Realtime\Webhook;
 use Lyxvo\Routing\Attribute\AllowCrossOrigin;
 use Lyxvo\Routing\Attribute\Post;
+use Lyxvo\Routing\Attribute\RateLimit;
 use Lyxvo\Routing\Attribute\Prefix;
 
 /**
@@ -25,6 +26,7 @@ final class RealtimeController
      */
     /** @return array<string, mixed> */
     #[Post('/token', name: 'token')]
+    #[RateLimit(max: 30, per: 60)]
     public function token(Request $request, Realtime $realtime): array
     {
         $userId = $request->attribute('user_id');

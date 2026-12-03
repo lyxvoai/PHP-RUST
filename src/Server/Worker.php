@@ -42,6 +42,7 @@ final class Worker
             'php' => PHP_VERSION,
             'lyxvo' => Application::VERSION,
             'native' => NativeMatcher::available(),
+            'guards' => $this->app->guards(),
             'warnings' => [
                 ...PhpVersionGuard::check(),
                 ...PhpVersionGuard::iniProblems($this->app->isProduction()),
@@ -56,8 +57,7 @@ final class Worker
             }
             $body = Frame::read($this->in, Frame::MAX_BODY) ?? '';
             $response = $this->serve($meta, $body);
-            Frame::write($this->out, json_encode($response->toWire(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
-            Frame::write($this->out, $response->body);
+            Frame::writeMany($this->out, json_encode($response->toWire(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $response->body);
             if (++$served % self::GC_EVERY === 0) {
                 gc_collect_cycles();
             }

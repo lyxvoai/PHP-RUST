@@ -8,18 +8,28 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[lib]
+name = "lyxvo_server"
+path = "src/lib.rs"
+
 [[bin]]
 name = "lyxvo-server"
 path = "src/main.rs"
 
+[[example]]
+name = "hybrid"
+
 [dependencies]
 async-channel = "2"
+brotli = "8"
 bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
 futures-util = { version = "0.3", default-features = false }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["server-auto", "server-graceful", "tokio", "http1", "http2"] }
+lyxvo-router = { path = "../lyxvo-router", version = "0.1" }
 mime_guess = "2"
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }

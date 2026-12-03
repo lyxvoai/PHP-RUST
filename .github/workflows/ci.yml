@@ -44,7 +44,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build Lyxvo Server (for the end-to-end tests)
-        run: cargo build -p lyxvo-server --release
+        run: cargo build -p lyxvo-server --release --bin lyxvo-server --example hybrid
       - name: Install LLVM 18 for PHP bindings (bindgen)
         if: matrix.native
         run: |

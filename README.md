@@ -46,6 +46,8 @@ final class OrderController
 | **Lyxvo Auth** | Sessions, sign-in, API tokens, rate limiting; `make:auth` scaffolds it all | PHP |
 | **Lyxvo Queue** | Background jobs: database queue, retries with backoff, failed-job tools | PHP |
 | **Lyxvo Realtime** | Chat, presence, live location, calls, push, signed webhooks via the [Lyxvo Realtime API](https://lyxvo.ai/docs/realtime/) | PHP |
+| **Lyxvo Edge Cache** | `#[Cache]` pages kept and served by Rust without PHP; purge by tag | Rust + PHP |
+| **Lyxvo Guards** | `#[RateLimit]` and sign-in checks enforced in Rust before PHP | Rust + PHP |
 | `lyxvo-router` | The route matcher as a Rust crate ([crates.io](https://crates.io/crates/lyxvo-router)) | Rust |
 
 Planned: Lyxvo Schedule, Lyxvo Cache, Lyxvo Mail,
@@ -82,12 +84,32 @@ Enable Lyxvo Native in **php.ini** (`extension=/path/to/liblyxvo.so`), not
 with `php -d`: Lyxvo Server starts its workers with the plain PHP binary.
 `php lyxvo about` shows whether it is active.
 
+## Performance
+
+Lyxvo answers as many requests as it can without PHP. On a 4-CPU VM
+(load generator on the same CPUs):
+
+| Request | Answered by | Req/s |
+|---|---|---:|
+| Static file | Rust | ~140,000 |
+| Page with `#[Cache]` | Rust (Lyxvo Edge Cache) | ~100,000 |
+| Route written in Rust (same app) | Rust | ~150,000 |
+| PHP route (JSON) | PHP 8.6 worker, OPcache + JIT | ~14,500 |
+| Same page rendered by PHP every time | PHP worker | ~9,500 |
+
+Details, method and the honest comparison with all-Rust frameworks:
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md). Run it yourself with
+`bench/run.sh`.
+
 ## How a request runs
 
 ```
 client ──► Lyxvo Server (Rust)
-             ├─ static file in public/? ──► served directly (no PHP)
-             └─ otherwise ──► free PHP worker (already booted)
+             ├─ static file in public/?          ──► from memory (no PHP)
+             ├─ guard: #[RateLimit] / sign-in    ──► 429 / 401 / redirect (no PHP)
+             ├─ route written in Rust?           ──► Rust handler (no PHP)
+             ├─ #[Cache] answer stored?          ──► Lyxvo Edge Cache (no PHP)
+             └─ otherwise ──► free PHP worker (already booted, OPcache + JIT)
                                └─ Lyxvo Core: route → middleware → controller
 ```
 
@@ -153,6 +175,53 @@ public function create(CreateOrder $input): Response { /* $input is valid */ }
 
 Rules: `NotBlank`, `Length`, `Range`, `Email`, `Url`, `Pattern`, `In`, or
 your own class implementing `Lyxvo\Validation\Rule\Rule`.
+
+## Lyxvo Edge Cache
+
+```php
+#[Get('/products')]
+#[Cache(ttl: 300, tags: ['products'])]
+public function index(View $view): Response { ... }
+
+$edge->purge('products');      // inject Lyxvo\Http\EdgeCache; works from requests, CLI and queue jobs
+```
+
+Lyxvo Server keeps the answer (with brotli/gzip copies) and serves it
+without PHP until the TTL ends or the tag is purged (`x-lyxvo-cache:
+HIT|MISS|BYPASS`). Requests with the session cookie or `Authorization`
+always reach PHP, and answers that set cookies or are private are never
+stored. Use `vary: ['accept-language']` when a page depends on a header.
+
+## Lyxvo Guards
+
+```php
+#[Post('/login')]
+#[RateLimit(max: 20, per: 60)]           // per client IP; 429 + Retry-After
+```
+
+Workers send their rules to Lyxvo Server at start-up; Rust enforces
+`#[RateLimit]` and answers signed-out requests to routes behind
+`Authenticate` (401 or redirect to sign-in) without taking a PHP worker.
+`--rate-limit N` adds a per-IP limit for everything that reaches PHP.
+
+## Routes in Rust, in the same app
+
+```bash
+php lyxvo make:rust                     # creates rust/ (a small Cargo project)
+cd rust && cargo build --release        # php lyxvo serve now uses it
+```
+
+```rust
+Lyxvo::new()
+    .get("/api/price/{id:int}", |req: Req| async move {
+        Reply::json(&serde_json::json!({ "id": req.param("id") }))
+    })
+    .run();
+```
+
+Rust routes use the same patterns as PHP routes and get the same security
+headers, static files, guards and edge cache; everything they do not match
+goes to PHP.
 
 ## Lyxvo View
 
@@ -380,6 +449,7 @@ php lyxvo make:migration create_orders
 php lyxvo migrate | migrate:status
 php lyxvo make:auth
 php lyxvo queue:install | queue:work | queue:failed | queue:retry | queue:forget
+php lyxvo make:rust
 php lyxvo security:check [--offline]
 php lyxvo about
 ```

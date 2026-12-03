@@ -1,0 +1,45 @@
+name: Benchmark
+
+# Informational: numbers from shared CI runners vary from run to run.
+# Compare runs on the same machine with bench/run.sh.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["Lyxvo.ai"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    name: Lyxvo Server benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.6"
+          extensions: mbstring, curl, pdo_sqlite, opcache
+          tools: composer
+          coverage: none
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Build Lyxvo Server and the hybrid example
+        run: cargo build -p lyxvo-server --release --bin lyxvo-server --example hybrid
+      - name: Install oha
+        run: cargo install oha --locked
+      - name: Run
+        run: |
+          {
+            echo "## Lyxvo benchmark"
+            echo
+            echo "$(nproc) CPUs, $(php -r 'echo PHP_VERSION;'), 64 connections, 8 s per endpoint; the load generator runs on the same machine."
+            echo
+            bench/run.sh "" 8 64
+          } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Lyxvo\Routing;
 
 use Lyxvo\Routing\Attribute\AllowCrossOrigin;
+use Lyxvo\Routing\Attribute\Cache;
+use Lyxvo\Routing\Attribute\RateLimit;
 use Lyxvo\Routing\Attribute\Middleware;
 use Lyxvo\Routing\Attribute\Prefix;
 use Lyxvo\Routing\Attribute\Route;
@@ -60,6 +62,8 @@ final class AttributeLoader
         $prefix = $prefix?->newInstance();
         $classMiddleware = self::middlewareOf($ref);
         $classAllowsCrossOrigin = $ref->getAttributes(AllowCrossOrigin::class) !== [];
+        $classCache = self::cacheOf($ref);
+        $classLimit = self::rateLimitOf($ref);
 
         $count = 0;
         foreach ($ref->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
@@ -76,11 +80,50 @@ final class AttributeLoader
                     name: $route->name !== null ? ($prefix->name ?? '') . $route->name : null,
                     middleware: array_values(array_unique([...$classMiddleware, ...self::middlewareOf($method), ...$route->middleware])),
                     allowCrossOrigin: $classAllowsCrossOrigin || $method->getAttributes(AllowCrossOrigin::class) !== [],
+                    cache: self::cacheOf($method) ?? $classCache,
+                    rateLimit: self::rateLimitOf($method) ?? $classLimit,
                 ));
                 $count++;
             }
         }
         return $count;
+    }
+
+    /**
+     * @param ReflectionClass<object>|ReflectionMethod $ref
+     * @return array{max: int, per: int}|null
+     */
+    private static function rateLimitOf(ReflectionClass|ReflectionMethod $ref): ?array
+    {
+        $limit = ($ref->getAttributes(RateLimit::class)[0] ?? null)?->newInstance();
+        if ($limit === null) {
+            return null;
+        }
+        if ($limit->max < 1 || $limit->per < 1 || $limit->per > 86400) {
+            throw new RouteException('#[RateLimit] needs max >= 1 and per between 1 and 86400 seconds.');
+        }
+        return ['max' => $limit->max, 'per' => $limit->per];
+    }
+
+    /**
+     * @param ReflectionClass<object>|ReflectionMethod $ref
+     * @return array{ttl: int, tags: list<string>, vary: list<string>}|null
+     */
+    private static function cacheOf(ReflectionClass|ReflectionMethod $ref): ?array
+    {
+        $cache = ($ref->getAttributes(Cache::class)[0] ?? null)?->newInstance();
+        if ($cache === null) {
+            return null;
+        }
+        if ($cache->ttl < 1) {
+            throw new RouteException('#[Cache] needs a ttl of at least 1 second.');
+        }
+        foreach ([...$cache->tags, ...$cache->vary] as $item) {
+            if (preg_match('/^[A-Za-z0-9_.:-]+$/D', $item) !== 1) {
+                throw new RouteException("Invalid #[Cache] tag or header \"{$item}\": use letters, digits and _ . : -");
+            }
+        }
+        return ['ttl' => $cache->ttl, 'tags' => $cache->tags, 'vary' => $cache->vary];
     }
 
     /**
