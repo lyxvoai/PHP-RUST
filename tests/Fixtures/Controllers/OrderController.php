@@ -24,12 +24,14 @@ final class OrderController
     {
     }
 
+    /** @return array<string, mixed> */
     #[Get('/{id:int}', name: 'show')]
     public function show(int $id): array
     {
         return ['id' => $id, 'type' => get_debug_type($id)];
     }
 
+    /** @return array<string, string> */
     #[Get('/status/{status}', name: 'status')]
     public function status(OrderStatus $status): array
     {

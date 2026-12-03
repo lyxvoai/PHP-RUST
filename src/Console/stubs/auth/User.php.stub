@@ -1,0 +1,24 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Lyxvo\Auth\Authenticatable;
+use Lyxvo\Auth\PasswordUser;
+use Lyxvo\Database\Attribute\Hidden;
+use Lyxvo\Database\Attribute\Table;
+use Lyxvo\Database\Model;
+
+#[Table('users')]
+final class User extends Model implements Authenticatable
+{
+    use PasswordUser;
+
+    public ?int $id = null;
+    public string $name;
+    public string $email;
+    #[Hidden]
+    public string $password;
+    public ?\DateTimeImmutable $createdAt = null;
+}

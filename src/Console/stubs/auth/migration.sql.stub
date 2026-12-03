@@ -1,0 +1,30 @@
+-- Lyxvo Auth: users, API tokens and database sessions ({DRIVER})
+
+CREATE TABLE users (
+    id {ID},
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
+    created_at {TIMESTAMP} NULL
+){TABLE_OPTIONS};
+
+CREATE TABLE lyxvo_tokens (
+    id {ID},
+    user_id VARCHAR(64) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    abilities TEXT NOT NULL,
+    last_used_at BIGINT NULL,
+    expires_at BIGINT NULL,
+    created_at BIGINT NOT NULL
+){TABLE_OPTIONS};
+
+CREATE INDEX lyxvo_tokens_user_id ON lyxvo_tokens (user_id);
+
+CREATE TABLE lyxvo_sessions (
+    id CHAR(64) NOT NULL PRIMARY KEY,
+    data TEXT NOT NULL,
+    expires_at BIGINT NOT NULL
+){TABLE_OPTIONS};
+
+CREATE INDEX lyxvo_sessions_expires_at ON lyxvo_sessions (expires_at);
