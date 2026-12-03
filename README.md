@@ -5,7 +5,7 @@ Rust handles the network, static files and route matching. Realtime chat,
 presence, calls and push come built in through Lyxvo Realtime.
 
 > Status: **0.1, early preview.** Core HTTP, routing, container, CLI, Lyxvo
-> Server and Lyxvo Realtime work and are tested. Lyxvo View, Lyxvo DB, Lyxvo
+> Server, Lyxvo Validator and Lyxvo Realtime work and are tested. Lyxvo View, Lyxvo DB, Lyxvo
 > Queue and the rest of the roadmap are not built yet.
 
 ```php
@@ -40,11 +40,11 @@ final class OrderController
 | **Lyxvo Server** | App server: HTTP/1.1 + HTTP/2, keeps PHP workers in memory, static files, limits, security headers | Rust |
 | **Lyxvo Native** | PHP extension: route matching in Rust (optional; a PHP fallback follows the same rules) | Rust |
 | **Lyxvo CLI** | `php lyxvo serve`, `routes`, `make:controller`, `security:check` … | PHP |
+| **Lyxvo Validator** | Typed, attribute-based input validation with 422 errors per field | PHP |
 | **Lyxvo Realtime** | Chat, presence, live location, calls, push, signed webhooks via the [Lyxvo Realtime API](https://lyxvo.ai/docs/realtime/) | PHP |
 | `lyxvo-router` | The route matcher as a Rust crate ([crates.io](https://crates.io/crates/lyxvo-router)) | Rust |
 
-Planned: Lyxvo View (templates), Lyxvo DB (models and queries), Lyxvo
-Validator, Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Auth, Lyxvo Mail,
+Planned: Lyxvo View (templates), Lyxvo DB (models and queries), Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Auth, Lyxvo Mail,
 Lyxvo Debug, Lyxvo Docker, Lyxvo Starter kits, Lyxvo Shell, Lyxvo Format.
 
 ## Requirements
@@ -116,6 +116,39 @@ return function (Lyxvo\Routing\Router $router): void {
     $router->get('/ping', fn () => ['pong' => true]);
 };
 ```
+
+## Lyxvo Validator
+
+Describe input as a class; Lyxvo fills it from the JSON or form body (plus
+query string), converts types and checks rules before your controller runs.
+Invalid input answers **422** with every problem per field.
+
+```php
+use Lyxvo\Validation\Input;
+use Lyxvo\Validation\Rule\{Email, Length, NotBlank, Range};
+
+final class CreateOrder implements Input
+{
+    public function __construct(
+        #[NotBlank, Length(max: 100)] public string $item,
+        #[Range(min: 1, max: 99)] public int $qty = 1,
+        #[Email] public ?string $email = null,
+        public OrderStatus $status = OrderStatus::New,   // backed enum
+        public ?Address $address = null,                 // nested Input
+    ) {}
+}
+
+#[Post('/orders')]
+public function create(CreateOrder $input): Response { /* $input is valid */ }
+```
+
+```json
+{"error": {"status": 422, "message": "The given data is invalid.",
+  "fields": {"item": ["Is required."], "qty": ["Must be at most 99."]}}}
+```
+
+Rules: `NotBlank`, `Length`, `Range`, `Email`, `Url`, `Pattern`, `In`, or
+your own class implementing `Lyxvo\Validation\Rule\Rule`.
 
 ## Middleware
 
