@@ -1,0 +1,9 @@
+{% layout 'layouts/app' %}
+
+{% block title %}{{ $title }}{% endblock %}
+
+{% block content %}
+  <h1>{{ $title }}</h1>
+  <p>Edit <code>resources/views/home.lyxvo</code> to change this page.</p>
+  {% include 'partials/links', ['links' => $links] %}
+{% endblock %}
