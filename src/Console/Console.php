@@ -16,7 +16,10 @@ final class Console
 
     private ?Application $app = null;
 
-    /** @param resource $out */
+    /**
+     * @param resource $out
+     * @param resource $err
+     */
     public function __construct(
         public readonly string $basePath,
         private $out = STDOUT,
@@ -50,13 +53,17 @@ final class Console
     /** Boot the application lazily: some commands never need it. */
     public function app(): Application
     {
-        if ($this->app === null) {
-            $this->app = Application::boot($this->basePath);
-            foreach ((array) $this->app->config->get('app.commands', []) as $class) {
-                $this->add($this->app->container->make($class));
-            }
+        if ($this->app !== null) {
+            return $this->app;
         }
-        return $this->app;
+        $app = Application::boot($this->basePath);
+        foreach ((array) $app->config->get('app.commands', []) as $class) {
+            if (!is_string($class) || !is_a($class, Command::class, true)) {
+                throw new \LogicException('app.commands entries must be classes implementing ' . Command::class . '.');
+            }
+            $this->add($app->container->make($class));
+        }
+        return $this->app = $app;
     }
 
     /** @param list<string> $argv arguments after the script name */
@@ -139,7 +146,7 @@ final class Console
         $this->line('Usage: php lyxvo <command> [arguments] [--options]');
         $this->line();
         ksort($this->commands);
-        $width = max(array_map(strlen(...), array_keys($this->commands)));
+        $width = max([0, ...array_map(strlen(...), array_keys($this->commands))]);
         foreach ($this->commands as $name => $command) {
             if ($name === 'worker') {
                 continue; // internal, started by Lyxvo Server
@@ -163,9 +170,8 @@ final class Console
         $args = [];
         $options = [];
         foreach ($argv as $a) {
-            if (str_starts_with($a, '--')) {
-                [$k, $v] = array_pad(explode('=', substr($a, 2), 2), 2, true);
-                $options[$k] = $v;
+            if (preg_match('/^--([A-Za-z][A-Za-z0-9-]*)(?:=(.*))?$/sD', $a, $m) === 1) {
+                $options[$m[1]] = isset($m[2]) ? $m[2] : true;
             } else {
                 $args[] = $a;
             }

@@ -51,7 +51,8 @@ impl ParamKind {
                 !b.is_empty()
                     && b[0] != b'-'
                     && b[b.len() - 1] != b'-'
-                    && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+                    && b.iter()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
             }
             Self::Uuid => {
                 b.len() == 36
@@ -87,8 +88,13 @@ impl std::error::Error for RouteError {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Match {
-    Found { id: u32, params: Vec<(String, String)> },
-    MethodNotAllowed { allowed: Vec<String> },
+    Found {
+        id: u32,
+        params: Vec<(String, String)>,
+    },
+    MethodNotAllowed {
+        allowed: Vec<String>,
+    },
     NotFound,
 }
 
@@ -117,7 +123,9 @@ fn valid_name(n: &str) -> bool {
 
 fn parse_pattern(pattern: &str) -> Result<Vec<Seg<'_>>, RouteError> {
     if !pattern.starts_with('/') {
-        return Err(RouteError::InvalidPattern(format!("{pattern:?} must start with '/'")));
+        return Err(RouteError::InvalidPattern(format!(
+            "{pattern:?} must start with '/'"
+        )));
     }
     let raw: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
     let mut out = Vec::with_capacity(raw.len());
@@ -143,10 +151,14 @@ fn parse_pattern(pattern: &str) -> Result<Vec<Seg<'_>>, RouteError> {
                 Seg::Static(_) => unreachable!(),
             };
             if !valid_name(name) {
-                return Err(RouteError::InvalidPattern(format!("{pattern:?}: bad parameter name {name:?}")));
+                return Err(RouteError::InvalidPattern(format!(
+                    "{pattern:?}: bad parameter name {name:?}"
+                )));
             }
             if names.contains(&name) {
-                return Err(RouteError::InvalidPattern(format!("{pattern:?}: parameter {name:?} repeated")));
+                return Err(RouteError::InvalidPattern(format!(
+                    "{pattern:?}: parameter {name:?} repeated"
+                )));
             }
             names.push(name);
             out.push(seg);
@@ -226,8 +238,9 @@ impl Router {
                     node = &mut node.params[pos].2;
                 }
                 Seg::CatchAll(name) => {
-                    let (existing, handlers) =
-                        node.catch_all.get_or_insert_with(|| (name.to_string(), Vec::new()));
+                    let (existing, handlers) = node
+                        .catch_all
+                        .get_or_insert_with(|| (name.to_string(), Vec::new()));
                     if existing != name {
                         return Err(RouteError::Conflict(format!(
                             "{pattern:?}: catch-all {name:?} conflicts with {existing:?}"
@@ -269,7 +282,11 @@ impl Router {
         }
     }
 
-    fn walk<'n>(node: &'n Node, segs: &[&str], params: &mut Vec<(String, String)>) -> Option<&'n Handlers> {
+    fn walk<'n>(
+        node: &'n Node,
+        segs: &[&str],
+        params: &mut Vec<(String, String)>,
+    ) -> Option<&'n Handlers> {
         let Some((first, rest)) = segs.split_first() else {
             if !node.handlers.is_empty() {
                 return Some(&node.handlers);
@@ -311,7 +328,10 @@ impl Router {
 
 /// Percent-decode a segment; segments that are not valid UTF-8 never match.
 fn decode(seg: &str) -> Option<String> {
-    percent_decode_str(seg).decode_utf8().ok().map(|c| c.into_owned())
+    percent_decode_str(seg)
+        .decode_utf8()
+        .ok()
+        .map(|c| c.into_owned())
 }
 
 #[cfg(test)]
@@ -320,15 +340,26 @@ mod tests {
 
     #[test]
     fn shared_fixture() {
-        let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/routes.json"))
-            .expect("fixture");
+        let raw = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/routes.json"
+        ))
+        .expect("fixture");
         let fx: serde_json::Value = serde_json::from_str(&raw).unwrap();
         let mut r = Router::new();
         for (i, route) in fx["routes"].as_array().unwrap().iter().enumerate() {
-            r.insert(route[0].as_str().unwrap(), route[1].as_str().unwrap(), i as u32).unwrap();
+            r.insert(
+                route[0].as_str().unwrap(),
+                route[1].as_str().unwrap(),
+                i as u32,
+            )
+            .unwrap();
         }
         for case in fx["cases"].as_array().unwrap() {
-            let (m, p) = (case["method"].as_str().unwrap(), case["path"].as_str().unwrap());
+            let (m, p) = (
+                case["method"].as_str().unwrap(),
+                case["path"].as_str().unwrap(),
+            );
             let got = r.find(m, p);
             let expect = &case["expect"];
             match got {
@@ -336,7 +367,11 @@ mod tests {
                     assert_eq!(expect["id"].as_u64(), Some(id as u64), "{m} {p}");
                     let want: Vec<(String, String)> = expect["params"]
                         .as_object()
-                        .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect())
+                        .map(|o| {
+                            o.iter()
+                                .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
+                                .collect()
+                        })
                         .unwrap_or_default();
                     let mut got_sorted = params.clone();
                     got_sorted.sort();
@@ -360,7 +395,8 @@ mod tests {
             let mut r = Router::new();
             let mut err = None;
             for route in bad.as_array().unwrap() {
-                if let Err(e) = r.insert(route[0].as_str().unwrap(), route[1].as_str().unwrap(), 0) {
+                if let Err(e) = r.insert(route[0].as_str().unwrap(), route[1].as_str().unwrap(), 0)
+                {
                     err = Some(e);
                 }
             }

@@ -31,7 +31,11 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 
 #[derive(Parser, Debug, Clone)]
-#[command(name = "lyxvo-server", version, about = "Lyxvo application server (Rust + persistent PHP workers)")]
+#[command(
+    name = "lyxvo-server",
+    version,
+    about = "Lyxvo application server (Rust + persistent PHP workers)"
+)]
 struct Args {
     /// Address to listen on.
     #[arg(long, env = "LYXVO_LISTEN", default_value = "127.0.0.1:8080")]
@@ -79,7 +83,8 @@ struct App {
 async fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("LYXVO_LOG").unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_env("LYXVO_LOG")
+                .unwrap_or_else(|_| "info".into()),
         )
         .with_target(false)
         .init();
@@ -90,7 +95,8 @@ async fn main() {
 }
 
 async fn run(args: Args) -> Result<(), String> {
-    let root = std::fs::canonicalize(&args.root).map_err(|e| format!("root {}: {e}", args.root.display()))?;
+    let root = std::fs::canonicalize(&args.root)
+        .map_err(|e| format!("root {}: {e}", args.root.display()))?;
     let public = std::fs::canonicalize(root.join(&args.public)).ok();
     let workers = args
         .workers
@@ -107,10 +113,20 @@ async fn run(args: Args) -> Result<(), String> {
         workers,
     )
     .await?;
-    let app = Arc::new(App { pool, public, max_body: args.max_body, hsts: args.hsts });
+    let app = Arc::new(App {
+        pool,
+        public,
+        max_body: args.max_body,
+        hsts: args.hsts,
+    });
 
-    let listener = TcpListener::bind(args.listen).await.map_err(|e| format!("listen {}: {e}", args.listen))?;
-    tracing::info!("Lyxvo listening on http://{} with {workers} PHP workers", args.listen);
+    let listener = TcpListener::bind(args.listen)
+        .await
+        .map_err(|e| format!("listen {}: {e}", args.listen))?;
+    tracing::info!(
+        "Lyxvo listening on http://{} with {workers} PHP workers",
+        args.listen
+    );
 
     let mut builder = auto::Builder::new(TokioExecutor::new());
     builder
@@ -118,7 +134,10 @@ async fn run(args: Args) -> Result<(), String> {
         .timer(TokioTimer::new())
         .header_read_timeout(Duration::from_secs(10))
         .max_buf_size(64 * 1024);
-    builder.http2().timer(TokioTimer::new()).max_concurrent_streams(256);
+    builder
+        .http2()
+        .timer(TokioTimer::new())
+        .max_concurrent_streams(256);
     let graceful = hyper_util::server::graceful::GracefulShutdown::new();
     let mut shutdown = std::pin::pin!(shutdown_signal());
 
@@ -157,7 +176,8 @@ async fn run(args: Args) -> Result<(), String> {
 async fn shutdown_signal() {
     #[cfg(unix)]
     {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM");
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("SIGTERM");
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
             _ = term.recv() => {}
@@ -167,7 +187,11 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-async fn handle(app: Arc<App>, req: Request<Incoming>, peer: SocketAddr) -> Result<Response<Body>, std::convert::Infallible> {
+async fn handle(
+    app: Arc<App>,
+    req: Request<Incoming>,
+    peer: SocketAddr,
+) -> Result<Response<Body>, std::convert::Infallible> {
     let started = Instant::now();
     let method = req.method().clone();
     let path = req.uri().path().to_string();
@@ -205,7 +229,10 @@ async fn route(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<
     }
     let body = match Limited::new(body, app.max_body).collect().await {
         Ok(b) => b.to_bytes(),
-        Err(e) if e.downcast_ref::<http_body_util::LengthLimitError>().is_some() => {
+        Err(e)
+            if e.downcast_ref::<http_body_util::LengthLimitError>()
+                .is_some() =>
+        {
             return error(StatusCode::PAYLOAD_TOO_LARGE);
         }
         Err(_) => return error(StatusCode::BAD_REQUEST),
@@ -225,7 +252,10 @@ async fn route(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<
     }
     let wire = WireRequest {
         method: parts.method.as_str().to_string(),
-        uri: parts.uri.path_and_query().map_or_else(|| "/".into(), |pq| pq.as_str().to_string()),
+        uri: parts
+            .uri
+            .path_and_query()
+            .map_or_else(|| "/".into(), |pq| pq.as_str().to_string()),
         path: parts.uri.path().to_string(),
         query: parts.uri.query().unwrap_or("").to_string(),
         version: match parts.version {
@@ -259,10 +289,15 @@ const HOP_BY_HOP: [&str; 8] = [
 
 fn to_response(meta: protocol::WireResponse, body: Bytes) -> Response<Body> {
     let status = StatusCode::from_u16(meta.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let mut resp = Response::builder().status(status).body(statics::full(body)).unwrap();
+    let mut resp = Response::builder()
+        .status(status)
+        .body(statics::full(body))
+        .unwrap();
     let h = resp.headers_mut();
     for (k, v) in meta.headers {
-        let Ok(name) = HeaderName::from_bytes(k.as_bytes()) else { continue };
+        let Ok(name) = HeaderName::from_bytes(k.as_bytes()) else {
+            continue;
+        };
         if HOP_BY_HOP.contains(&name.as_str()) {
             continue;
         }
@@ -275,7 +310,11 @@ fn to_response(meta: protocol::WireResponse, body: Bytes) -> Response<Body> {
 }
 
 fn error(status: StatusCode) -> Response<Body> {
-    let text = format!("{} {}\n", status.as_u16(), status.canonical_reason().unwrap_or(""));
+    let text = format!(
+        "{} {}\n",
+        status.as_u16(),
+        status.canonical_reason().unwrap_or("")
+    );
     Response::builder()
         .status(status)
         .header(hyper::header::CONTENT_TYPE, "text/plain; charset=utf-8")

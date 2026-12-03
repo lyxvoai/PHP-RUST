@@ -26,7 +26,7 @@ final class Pipeline
     }
 
     /**
-     * @param list<class-string<Middleware>|Middleware> $middleware outermost first
+     * @param list<string|Middleware> $middleware class names or instances, outermost first
      * @param Closure(Request): Response $core
      */
     public function run(Request $request, array $middleware, Closure $core): Response

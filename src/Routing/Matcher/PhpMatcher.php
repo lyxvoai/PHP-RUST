@@ -25,12 +25,14 @@ final class PhpMatcher implements Matcher
         $method = self::normalizeMethod($method);
         $node = $this->root;
         $segments = self::parse($pattern);
-        foreach ($segments as [$type, $value, $kind]) {
-            if ($type === 'static') {
+        foreach ($segments as $segment) {
+            $value = $segment[1];
+            if ($segment[0] === 'static') {
                 $node = $node->statics[$value] ??= new Node();
                 continue;
             }
-            if ($type === 'param') {
+            if ($segment[0] === 'param') {
+                $kind = $segment[2];
                 $existing = $node->params[$kind->value] ?? null;
                 if ($existing !== null && $existing[0] !== $value) {
                     throw new RouteException("Conflicting route \"{$pattern}\": parameter \"{$value}\" conflicts with \"{$existing[0]}\" at the same position.");
@@ -159,7 +161,7 @@ final class PhpMatcher implements Matcher
     }
 
     /**
-     * @return list<array{0: 'static'|'param'|'catchall', 1: string, 2: ?ParamKind}>
+     * @return list<array{0: 'static', 1: string}|array{0: 'param', 1: string, 2: ParamKind}|array{0: 'catchall', 1: string}>
      */
     private static function parse(string $pattern): array
     {
@@ -178,7 +180,7 @@ final class PhpMatcher implements Matcher
                         throw new RouteException("Invalid route pattern \"{$pattern}\": catch-all must be the last segment.");
                     }
                     $name = substr($inner, 0, -1);
-                    $entry = ['catchall', $name, null];
+                    $entry = ['catchall', $name];
                 } else {
                     [$name, $type] = str_contains($inner, ':') ? explode(':', $inner, 2) : [$inner, ''];
                     $kind = ParamKind::tryFrom($type)
@@ -196,7 +198,7 @@ final class PhpMatcher implements Matcher
             } elseif (str_contains($segment, '{') || str_contains($segment, '}')) {
                 throw new RouteException("Invalid route pattern \"{$pattern}\": a parameter must fill the whole segment.");
             } else {
-                $out[] = ['static', $segment, null];
+                $out[] = ['static', $segment];
             }
         }
         return $out;

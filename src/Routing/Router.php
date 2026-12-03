@@ -11,6 +11,8 @@ use Lyxvo\Routing\Matcher\NativeMatcher;
 use Lyxvo\Routing\Matcher\PhpMatcher;
 
 /**
+ * @phpstan-import-type RouteArray from RouteDefinition
+ *
  * Route registry. Routes come from controller attributes (see
  * AttributeLoader) or are added in code:
  *
@@ -128,13 +130,13 @@ final class Router
         return '/' . trim((string) $path, '/');
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return list<RouteArray> */
     public function export(): array
     {
         return array_map(static fn (RouteDefinition $r): array => $r->toArray(), $this->routes);
     }
 
-    /** @param list<array<string, mixed>> $routes */
+    /** @param list<RouteArray> $routes */
     public function import(array $routes): void
     {
         foreach ($routes as $data) {

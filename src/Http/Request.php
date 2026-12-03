@@ -28,7 +28,7 @@ final class Request
     private bool $bodyParsed = false;
 
     /**
-     * @param array<string, mixed> $query
+     * @param array<array-key, mixed> $query
      * @param array<string, string|list<string>> $headers
      * @param array{remote_addr?: string, scheme?: string, version?: string} $server
      */

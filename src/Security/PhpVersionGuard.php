@@ -96,6 +96,6 @@ final class PhpVersionGuard
     public static function branch(string $version): string
     {
         $parts = explode('.', $version);
-        return ($parts[0] ?? '0') . '.' . ($parts[1] ?? '0');
+        return $parts[0] . '.' . ($parts[1] ?? '0');
     }
 }

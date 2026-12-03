@@ -7,6 +7,8 @@ namespace Lyxvo\Routing;
 use Closure;
 
 /**
+ * @phpstan-type RouteArray array{methods: list<string>, path: string, handler: array{0: class-string, 1: string}, name: ?string, middleware: list<class-string>, allowCrossOrigin: bool}
+ *
  * One registered route. Handlers are either `[ControllerClass, 'method']`
  * (cacheable) or a closure (handy for small apps and tests).
  */
@@ -38,7 +40,7 @@ final class RouteDefinition
     }
 
     /**
-     * @return array{methods: list<string>, path: string, handler: array{0: class-string, 1: string}, name: ?string, middleware: list<class-string>, allowCrossOrigin: bool}
+     * @return RouteArray
      */
     public function toArray(): array
     {
@@ -56,7 +58,7 @@ final class RouteDefinition
     }
 
     /**
-     * @param array{methods: list<string>, path: string, handler: array{0: class-string, 1: string}, name: ?string, middleware: list<class-string>, allowCrossOrigin: bool} $data
+     * @param RouteArray $data
      */
     public static function fromArray(array $data): self
     {

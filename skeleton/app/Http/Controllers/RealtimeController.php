@@ -23,6 +23,7 @@ final class RealtimeController
      * Issues a realtime token to the signed-in user. Replace the user lookup
      * with your own authentication: never trust a user id sent by the client.
      */
+    /** @return array<string, mixed> */
     #[Post('/token', name: 'token')]
     public function token(Request $request, Realtime $realtime): array
     {

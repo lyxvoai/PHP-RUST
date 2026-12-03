@@ -77,10 +77,25 @@ final class Env
         return $v === null ? $default : (filter_var($v, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE) ?? $default);
     }
 
-    /** @return list<string> comma-separated values */
+    /**
+     * Comma-separated values.
+     *
+     * @param list<string> $default
+     * @return list<string>
+     */
     public static function list(string $key, array $default = []): array
     {
         $v = self::get($key);
-        return $v === null ? $default : array_values(array_filter(array_map(trim(...), explode(',', $v)), static fn (string $s): bool => $s !== ''));
+        if ($v === null) {
+            return $default;
+        }
+        $out = [];
+        foreach (explode(',', $v) as $item) {
+            $item = trim($item);
+            if ($item !== '') {
+                $out[] = $item;
+            }
+        }
+        return $out;
     }
 }

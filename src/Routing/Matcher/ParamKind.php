@@ -18,7 +18,13 @@ enum ParamKind: string
 
     public function priority(): int
     {
-        return array_search($this, self::cases(), true);
+        return match ($this) {
+            self::Int => 0,
+            self::Uuid => 1,
+            self::Alpha => 2,
+            self::Slug => 3,
+            self::Any => 4,
+        };
     }
 
     public function accepts(string $segment): bool

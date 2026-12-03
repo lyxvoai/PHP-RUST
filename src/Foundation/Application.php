@@ -58,9 +58,14 @@ final class Application
         $this->pipeline = new Pipeline($this->container, $this->exceptions->render(...));
         $this->invoker = new HandlerInvoker($this->container);
 
-        /** @var list<class-string<Middleware>> $mw */
-        $mw = (array) $config->get('app.middleware', [SecurityHeaders::class, CrossOriginProtection::class]);
-        $this->middleware = array_values($mw);
+        $mw = [];
+        foreach ((array) $config->get('app.middleware', [SecurityHeaders::class, CrossOriginProtection::class]) as $class) {
+            if (!is_string($class) || !is_a($class, Middleware::class, true)) {
+                throw new \LogicException('app.middleware entries must be classes implementing ' . Middleware::class . '.');
+            }
+            $mw[] = $class;
+        }
+        $this->middleware = $mw;
     }
 
     /**
@@ -89,7 +94,7 @@ final class Application
         if ($route !== null) {
             $request = $request->withAttribute('_route', $route)->withAttribute('_params', $result->params);
         }
-        $middleware = [...$this->middleware, ...($route?->middleware ?? [])];
+        $middleware = [...$this->middleware, ...($route->middleware ?? [])];
 
         return $this->pipeline->run($request, $middleware, function (Request $request) use ($result, $route): Response {
             if ($route === null) {
@@ -118,14 +123,12 @@ final class Application
 
     private function registerProviders(): void
     {
-        /** @var list<class-string<Provider>> $providers */
         $providers = [...self::CORE_PROVIDERS, ...(array) $this->config->get('app.providers', [])];
         foreach ($providers as $class) {
-            $provider = $this->container->make($class);
-            if (!$provider instanceof Provider) {
-                throw new \LogicException("{$class} must implement " . Provider::class . '.');
+            if (!is_string($class) || !is_a($class, Provider::class, true)) {
+                throw new \LogicException('app.providers entries must be classes implementing ' . Provider::class . '.');
             }
-            $provider->register($this->container, $this->config);
+            $this->container->make($class)->register($this->container, $this->config);
         }
     }
 

@@ -68,12 +68,12 @@ final class AttributeLoader
             }
             foreach ($method->getAttributes(Route::class, ReflectionAttribute::IS_INSTANCEOF) as $attr) {
                 $route = $attr->newInstance();
-                $path = '/' . trim(($prefix?->path ?? '') . '/' . ltrim($route->path, '/'), '/');
+                $path = '/' . trim(($prefix->path ?? '') . '/' . ltrim($route->path, '/'), '/');
                 $this->router->add(new RouteDefinition(
                     methods: array_map(strtoupper(...), $route->methods),
                     path: $path,
                     handler: [$class, $method->getName()],
-                    name: $route->name !== null ? ($prefix?->name ?? '') . $route->name : null,
+                    name: $route->name !== null ? ($prefix->name ?? '') . $route->name : null,
                     middleware: array_values(array_unique([...$classMiddleware, ...self::middlewareOf($method), ...$route->middleware])),
                     allowCrossOrigin: $classAllowsCrossOrigin || $method->getAttributes(AllowCrossOrigin::class) !== [],
                 ));

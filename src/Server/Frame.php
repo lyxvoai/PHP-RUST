@@ -23,7 +23,8 @@ final class Frame
         if ($head === null) {
             return null;
         }
-        $len = unpack('N', $head)[1];
+        $unpacked = unpack('N', $head);
+        $len = is_array($unpacked) && is_int($unpacked[1] ?? null) ? $unpacked[1] : throw new \RuntimeException('Malformed frame header.');
         if ($len > $max) {
             throw new \RuntimeException("Frame of {$len} bytes exceeds the limit of {$max}.");
         }
@@ -41,7 +42,7 @@ final class Frame
     {
         $buf = '';
         while (strlen($buf) < $len) {
-            $chunk = fread($stream, $len - strlen($buf));
+            $chunk = fread($stream, max(1, $len - strlen($buf)));
             if ($chunk === false || ($chunk === '' && feof($stream))) {
                 if ($buf === '' && $allowEof) {
                     return null;

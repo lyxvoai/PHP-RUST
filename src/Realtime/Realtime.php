@@ -50,16 +50,20 @@ final class Realtime
      * Issue a user token for the app to connect with.
      *
      * @param list<'call'|'chat'|'presence'|'location'>|null $grants
-     * @return array{token: string, expires_in: int, expires_at?: int|string}
+     * @return array<string, mixed> the API's answer; `token` is always a non-empty string
      */
     public function token(string $userId, ?string $name = null, ?array $grants = null, ?int $ttl = null): array
     {
-        return $this->post('/token', self::filter([
+        $r = $this->post('/token', self::filter([
             'user_id' => $userId,
             'name' => $name,
             'grants' => $grants,
             'ttl' => $ttl,
         ]));
+        if (!is_string($r['token'] ?? null) || $r['token'] === '') {
+            throw new RealtimeException('BAD_RESPONSE', 'Lyxvo Realtime did not return a token.');
+        }
+        return $r;
     }
 
     /**
@@ -79,7 +83,7 @@ final class Realtime
     }
 
     /**
-     * @return array{messages: list<array<string, mixed>>, more: bool, marks?: mixed}
+     * @return array<string, mixed> `messages` (oldest first), `more`, `marks`
      */
     public function history(string $channel, ?string $before = null, int $limit = 50): array
     {
@@ -97,7 +101,7 @@ final class Realtime
      */
     public function presence(array $userIds): array
     {
-        return array_values((array) ($this->post('/presence', ['users' => array_values($userIds)])['users'] ?? []));
+        return array_values((array) ($this->post('/presence', ['users' => $userIds])['users'] ?? []));
     }
 
     /**
@@ -134,7 +138,7 @@ final class Realtime
     }
 
     /**
-     * @param list<string>|'all' $to
+     * @param list<string>|string $to user ids, or "all"
      * @param array<string, mixed>|null $data
      * @return array<string, mixed>
      */
@@ -180,7 +184,10 @@ final class Realtime
         return $this->request('POST', $path, json_encode(['app_id' => $this->appId, ...$payload], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @param 'GET'|'POST' $method
+     * @return array<string, mixed>
+     */
     private function request(string $method, string $path, ?string $body): array
     {
         $headers = [

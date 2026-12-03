@@ -7,8 +7,8 @@
 
 #![cfg_attr(windows, feature(abi_vectorcall))]
 
-use ext_php_rs::prelude::*;
 use ext_php_rs::boxed::ZBox;
+use ext_php_rs::prelude::*;
 use ext_php_rs::types::ZendHashTable;
 use lyxvo_router::{Match, Router};
 
@@ -21,12 +21,15 @@ pub struct NativeRouter {
 #[php_impl]
 impl NativeRouter {
     pub fn __construct() -> Self {
-        Self { inner: Router::new() }
+        Self {
+            inner: Router::new(),
+        }
     }
 
     /// Register a route. Throws on an invalid or duplicate pattern.
     pub fn add(&mut self, method: String, pattern: String, id: i64) -> PhpResult<()> {
-        let id = u32::try_from(id).map_err(|_| PhpException::from_message("route id out of range".into()))?;
+        let id = u32::try_from(id)
+            .map_err(|_| PhpException::from_message("route id out of range".into()))?;
         self.inner
             .insert(&method, &pattern, id)
             .map_err(|e| PhpException::from_message(e.to_string()))

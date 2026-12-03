@@ -83,8 +83,8 @@ final class HandlerInvoker
         if (array_key_exists($p->getName(), $params)) {
             return self::cast($params[$p->getName()], $typeName, $p->getName());
         }
-        if ($typeName !== null && $type instanceof ReflectionNamedType && !$type->isBuiltin()) {
-            return $this->container->get($typeName);
+        if ($type instanceof ReflectionNamedType && !$type->isBuiltin()) {
+            return $this->container->get($type->getName());
         }
         if ($p->isDefaultValueAvailable()) {
             return $p->getDefaultValue();

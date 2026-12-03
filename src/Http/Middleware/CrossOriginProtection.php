@@ -61,6 +61,12 @@ final class CrossOriginProtection implements Middleware
     /** @return list<string> */
     private function trusted(): array
     {
-        return array_map(static fn (string $o): string => rtrim($o, '/'), (array) $this->config->get('security.trusted_origins', []));
+        $out = [];
+        foreach ((array) $this->config->get('security.trusted_origins', []) as $origin) {
+            if (is_string($origin) && $origin !== '') {
+                $out[] = rtrim($origin, '/');
+            }
+        }
+        return $out;
     }
 }

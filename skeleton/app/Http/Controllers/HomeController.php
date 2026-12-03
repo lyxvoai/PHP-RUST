@@ -28,12 +28,14 @@ final class HomeController
             HTML);
     }
 
+    /** @return array<string, mixed> */
     #[Get('/health', name: 'health')]
     public function health(Request $request): array
     {
         return ['ok' => true, 'lyxvo' => Application::VERSION, 'php' => PHP_VERSION];
     }
 
+    /** @return array<string, string> */
     #[Get('/hello/{name}', name: 'hello')]
     public function hello(string $name): array
     {

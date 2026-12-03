@@ -7,6 +7,7 @@ namespace Lyxvo\Realtime\Transport;
 interface Transport
 {
     /**
+     * @param non-empty-string $method
      * @param array<string, string> $headers
      * @return array{status: int, body: string}
      */
