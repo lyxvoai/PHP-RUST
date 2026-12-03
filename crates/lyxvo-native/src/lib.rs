@@ -74,7 +74,9 @@ pub fn lyxvo_native_version() -> String {
 
 #[php_module]
 pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
+    // Registered as "lyxvo" so PHP sees extension_loaded('lyxvo') / ext-lyxvo.
     module
+        .name("lyxvo")
         .class::<NativeRouter>()
         .function(wrap_function!(lyxvo_native_version))
 }

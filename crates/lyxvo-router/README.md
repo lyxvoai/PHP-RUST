@@ -1,7 +1,7 @@
 # lyxvo-router
 
 Fast, dependency-light route matcher (radix trie keyed by path segment) used by
-the [Lyxvo framework](https://github.com/lyxvoai/Lyxvo-framework-php-rust):
+the [Lyxvo framework](https://github.com/lyxvoai/PHP-RUST):
 its PHP extension and its application server.
 
 ```rust
