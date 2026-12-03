@@ -52,7 +52,7 @@ struct Args {
     /// PHP binary.
     #[arg(long, env = "LYXVO_PHP", default_value = "php")]
     php: String,
-    /// Number of PHP workers (default: CPU count).
+    /// Number of PHP workers (default: 2 × CPU count).
     #[arg(long, env = "LYXVO_WORKERS")]
     workers: Option<usize>,
     /// Restart a worker after this many requests.
@@ -70,13 +70,20 @@ struct Args {
     /// Add Strict-Transport-Security (enable when served over HTTPS).
     #[arg(long, env = "LYXVO_HSTS", default_value_t = false)]
     hsts: bool,
+    /// Log every request (method, path, status, time). Off by default: it costs throughput.
+    #[arg(long, env = "LYXVO_ACCESS_LOG", default_value_t = false)]
+    access_log: bool,
+    /// Run workers without OPcache and JIT (they are on by default).
+    #[arg(long, env = "LYXVO_NO_JIT", default_value_t = false)]
+    no_jit: bool,
 }
 
 struct App {
     pool: Arc<Pool>,
-    public: Option<PathBuf>,
+    statics: Option<statics::StaticFiles>,
     max_body: usize,
     hsts: bool,
+    access_log: bool,
 }
 
 #[tokio::main]
@@ -100,7 +107,7 @@ async fn run(args: Args) -> Result<(), String> {
     let public = std::fs::canonicalize(root.join(&args.public)).ok();
     let workers = args
         .workers
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(2, |n| n.get()));
+        .unwrap_or_else(|| 2 * std::thread::available_parallelism().map_or(2, |n| n.get()));
     let pool = Pool::start(
         WorkerConfig {
             php: args.php.clone(),
@@ -109,15 +116,29 @@ async fn run(args: Args) -> Result<(), String> {
             max_requests: args.max_requests.max(1),
             request_timeout: Duration::from_secs(args.timeout.max(1)),
             boot_timeout: Duration::from_secs(args.boot_timeout.max(1)),
+            php_args: if args.no_jit {
+                Vec::new()
+            } else {
+                // Workers live long, so compiled code and JIT pay off on every request.
+                [
+                    "opcache.enable_cli=1",
+                    "opcache.jit=tracing",
+                    "opcache.jit_buffer_size=64M",
+                ]
+                .into_iter()
+                .flat_map(|s| ["-d".to_string(), s.to_string()])
+                .collect()
+            },
         },
         workers,
     )
     .await?;
     let app = Arc::new(App {
         pool,
-        public,
+        statics: public.map(statics::StaticFiles::new),
         max_body: args.max_body,
         hsts: args.hsts,
+        access_log: args.access_log,
     });
 
     let listener = TcpListener::bind(args.listen)
@@ -192,6 +213,11 @@ async fn handle(
     req: Request<Incoming>,
     peer: SocketAddr,
 ) -> Result<Response<Body>, std::convert::Infallible> {
+    if !app.access_log {
+        let mut resp = route(&app, req, peer).await;
+        finish_headers(&app, &mut resp);
+        return Ok(resp);
+    }
     let started = Instant::now();
     let method = req.method().clone();
     let path = req.uri().path().to_string();
@@ -208,9 +234,9 @@ async fn handle(
 }
 
 async fn route(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<Body> {
-    if let Some(public) = &app.public {
+    if let Some(files) = &app.statics {
         if matches!(*req.method(), Method::GET | Method::HEAD) {
-            if let Some(file) = statics::resolve(public, req.uri().path()).await {
+            if let Some(file) = files.lookup(req.uri().path()).await {
                 return statics::serve(&file, req.headers())
                     .await
                     .unwrap_or_else(|_| error(StatusCode::INTERNAL_SERVER_ERROR));
@@ -268,7 +294,7 @@ async fn route(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<
         remote_addr: peer.to_string(),
     };
 
-    match app.pool.dispatch(&wire, &body).await {
+    match app.pool.dispatch(&wire, body).await {
         Ok((meta, body)) => to_response(meta, body),
         Err(DispatchError::Busy) => error(StatusCode::SERVICE_UNAVAILABLE),
         Err(DispatchError::Timeout) => error(StatusCode::GATEWAY_TIMEOUT),

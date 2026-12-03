@@ -66,6 +66,27 @@ final class LyxvoServerTest extends TestCase
         }
     }
 
+    public function testClientsThatHangUpDoNotKillWorkers(): void
+    {
+        // Send requests and close the connection before the answer arrives.
+        // Each one must leave its worker in the pool.
+        $address = parse_url(self::$base, PHP_URL_HOST) . ':' . parse_url(self::$base, PHP_URL_PORT);
+        for ($round = 0; $round < 5; $round++) {
+            $sockets = [];
+            for ($i = 0; $i < 20; $i++) {
+                $s = stream_socket_client('tcp://' . $address, $errno, $error, 2);
+                self::assertNotFalse($s, $error);
+                fwrite($s, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+                $sockets[] = $s;
+            }
+            array_map(fclose(...), $sockets);
+        }
+        for ($i = 0; $i < 10; $i++) {
+            [$status] = self::get('/health');
+            self::assertSame(200, $status, 'server still answers after clients hung up');
+        }
+    }
+
     public function testSecurityHeadersAndLimits(): void
     {
         [$status, $headers] = self::get('/health');
