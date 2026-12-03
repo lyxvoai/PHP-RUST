@@ -8,9 +8,16 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[lib]
+name = "lyxvo_server"
+path = "src/lib.rs"
+
 [[bin]]
 name = "lyxvo-server"
 path = "src/main.rs"
+
+[[example]]
+name = "hybrid"
 
 [dependencies]
 async-channel = "2"

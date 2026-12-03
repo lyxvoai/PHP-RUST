@@ -1,0 +1,29 @@
+//! Routes of this app answered in Rust. Every other request goes to the
+//! PHP app as usual, with the same security headers, static files, edge
+//! cache and guards.
+//!
+//! Use Rust for the few endpoints that do heavy work per request or must
+//! answer in microseconds; keep the rest in PHP.
+
+use lyxvo_server::{Lyxvo, Reply, Req, StatusCode};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Numbers {
+    values: Vec<f64>,
+}
+
+fn main() {
+    Lyxvo::new()
+        .get("/api/rust/ping", |_req: Req| async { Reply::json(&serde_json::json!({ "pong": true, "from": "rust" })) })
+        .post("/api/rust/stats", |req: Req| async move {
+            let Ok(input) = req.json::<Numbers>() else {
+                return Reply::json(&serde_json::json!({ "error": "send {\"values\": [numbers]}" }))
+                    .with_status(StatusCode::UNPROCESSABLE_ENTITY);
+            };
+            let n = input.values.len() as f64;
+            let mean = if n > 0.0 { input.values.iter().sum::<f64>() / n } else { 0.0 };
+            Reply::json(&serde_json::json!({ "count": n, "mean": mean }))
+        })
+        .run();
+}

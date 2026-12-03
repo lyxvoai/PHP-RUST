@@ -1,0 +1,18 @@
+[package]
+name = "lyxvo-app"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Routes answered in Rust; everything else is served by the PHP app.
+# Build: cargo build --release   (php lyxvo serve then picks it up)
+
+[dependencies]
+lyxvo-server = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+strip = true
+panic = "abort"
