@@ -118,7 +118,7 @@ pub struct Pool {
 impl Pool {
     /// Start `size` workers. Fails if the first one cannot boot, so a broken
     /// application is reported at start-up instead of on the first request.
-    pub async fn start(cfg: WorkerConfig, size: usize) -> Result<Arc<Self>, String> {
+    pub async fn start(cfg: WorkerConfig, size: usize) -> Result<(Arc<Self>, Ready), String> {
         let size = size.max(1);
         let (tx, rx) = async_channel::bounded(size);
         let cfg = Arc::new(cfg);
@@ -132,7 +132,7 @@ impl Pool {
         for _ in 1..size {
             pool.respawn();
         }
-        Ok(pool)
+        Ok((pool, ready))
     }
 
     fn respawn(self: &Arc<Self>) {

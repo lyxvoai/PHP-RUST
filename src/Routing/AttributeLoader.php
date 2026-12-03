@@ -6,6 +6,7 @@ namespace Lyxvo\Routing;
 
 use Lyxvo\Routing\Attribute\AllowCrossOrigin;
 use Lyxvo\Routing\Attribute\Cache;
+use Lyxvo\Routing\Attribute\RateLimit;
 use Lyxvo\Routing\Attribute\Middleware;
 use Lyxvo\Routing\Attribute\Prefix;
 use Lyxvo\Routing\Attribute\Route;
@@ -62,6 +63,7 @@ final class AttributeLoader
         $classMiddleware = self::middlewareOf($ref);
         $classAllowsCrossOrigin = $ref->getAttributes(AllowCrossOrigin::class) !== [];
         $classCache = self::cacheOf($ref);
+        $classLimit = self::rateLimitOf($ref);
 
         $count = 0;
         foreach ($ref->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
@@ -79,11 +81,28 @@ final class AttributeLoader
                     middleware: array_values(array_unique([...$classMiddleware, ...self::middlewareOf($method), ...$route->middleware])),
                     allowCrossOrigin: $classAllowsCrossOrigin || $method->getAttributes(AllowCrossOrigin::class) !== [],
                     cache: self::cacheOf($method) ?? $classCache,
+                    rateLimit: self::rateLimitOf($method) ?? $classLimit,
                 ));
                 $count++;
             }
         }
         return $count;
+    }
+
+    /**
+     * @param ReflectionClass<object>|ReflectionMethod $ref
+     * @return array{max: int, per: int}|null
+     */
+    private static function rateLimitOf(ReflectionClass|ReflectionMethod $ref): ?array
+    {
+        $limit = ($ref->getAttributes(RateLimit::class)[0] ?? null)?->newInstance();
+        if ($limit === null) {
+            return null;
+        }
+        if ($limit->max < 1 || $limit->per < 1 || $limit->per > 86400) {
+            throw new RouteException('#[RateLimit] needs max >= 1 and per between 1 and 86400 seconds.');
+        }
+        return ['max' => $limit->max, 'per' => $limit->per];
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Lyxvo\Foundation;
 
+use Lyxvo\Auth\Authenticate;
 use Lyxvo\Auth\AuthProvider;
 use Lyxvo\Config\Config;
 use Lyxvo\Config\Env;
@@ -21,6 +22,7 @@ use Lyxvo\Queue\QueueProvider;
 use Lyxvo\Realtime\RealtimeProvider;
 use Lyxvo\Routing\AttributeLoader;
 use Lyxvo\Routing\Router;
+use Lyxvo\Security\RateLimiter;
 use Lyxvo\View\ViewProvider;
 
 /**
@@ -46,6 +48,8 @@ final class Application
     private readonly EdgeCache $edge;
     /** Whether Lyxvo Server's edge cache sits in front (workers) or not (php -S, tests). */
     private readonly bool $edgeEnabled;
+    /** Whether Lyxvo Server enforces #[RateLimit] (workers) or PHP must (php -S, tests). */
+    private readonly bool $guardsInServer;
 
     /** @var list<class-string<Middleware>> */
     private readonly array $middleware;
@@ -68,6 +72,7 @@ final class Application
         $this->edge = new EdgeCache($basePath . '/storage/framework/lyxvo-server.json');
         $this->container->instance(EdgeCache::class, $this->edge);
         $this->edgeEnabled = $config->bool('edge.enabled', getenv('LYXVO_WORKER') === '1');
+        $this->guardsInServer = $config->bool('server.guards', getenv('LYXVO_WORKER') === '1');
 
         $mw = [];
         foreach ((array) $config->get('app.middleware', [SecurityHeaders::class, CrossOriginProtection::class]) as $class) {
@@ -115,6 +120,13 @@ final class Application
                         ? new HttpException(405, '', ['allow' => implode(', ', $result->allowed)])
                         : new HttpException(404);
                 }
+                if ($route->rateLimit !== null && !$this->guardsInServer) {
+                    $this->container->get(RateLimiter::class)->hit(
+                        'route:' . implode(',', $route->methods) . ' ' . $route->path . '|' . $request->ip(),
+                        $route->rateLimit['max'],
+                        $route->rateLimit['per'],
+                    );
+                }
                 $response = $this->invoker->invoke($route, $request);
                 $cache = $route->cache;
                 if ($cache !== null && $this->edgeEnabled && in_array($request->method, ['GET', 'HEAD'], true)
@@ -130,6 +142,31 @@ final class Application
             return $response->header('x-lyxvo-cache') === null ? $response : $response->withoutHeader('x-lyxvo-cache');
         }
         return $purge === null ? $response : $response->withHeader('x-lyxvo-purge', $purge);
+    }
+
+    /**
+     * Rules Lyxvo Server enforces in Rust before a request reaches PHP:
+     * per-route rate limits, and "sign-in required" for routes behind
+     * Authenticate (requests without a session cookie or token are
+     * answered directly). Sent in the worker's ready frame.
+     *
+     * @return array{routes: list<array{methods: list<string>, path: string, limit: array{max: int, per: int}|null, auth: bool}>, login_path: string, session_cookie: string}
+     */
+    public function guards(): array
+    {
+        $routes = [];
+        foreach ($this->router->routes() as $route) {
+            $auth = in_array(Authenticate::class, $route->middleware, true);
+            if ($route->rateLimit === null && !$auth) {
+                continue;
+            }
+            $routes[] = ['methods' => $route->methods, 'path' => $route->path, 'limit' => $route->rateLimit, 'auth' => $auth];
+        }
+        return [
+            'routes' => $routes,
+            'login_path' => $this->config->string('auth.login_path', '/login'),
+            'session_cookie' => $this->config->string('session.cookie', 'lyxvo_session'),
+        ];
     }
 
     public function routeCachePath(): string

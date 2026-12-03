@@ -9,6 +9,7 @@
 //! ```
 
 mod edge;
+mod guard;
 mod pool;
 mod protocol;
 mod statics;
@@ -84,6 +85,10 @@ struct Args {
         default_value = "lyxvo_session"
     )]
     edge_bypass_cookies: Vec<String>,
+    /// Requests per second per client IP for everything that reaches PHP (0 = no limit).
+    /// Route limits come from #[RateLimit] in PHP.
+    #[arg(long, env = "LYXVO_RATE_LIMIT", default_value_t = 0)]
+    rate_limit: u32,
     /// Run workers without OPcache and JIT (they are on by default).
     #[arg(long, env = "LYXVO_NO_JIT", default_value_t = false)]
     no_jit: bool,
@@ -91,6 +96,7 @@ struct Args {
 
 struct App {
     pool: Arc<Pool>,
+    guards: guard::Guards,
     edge: Option<Arc<edge::EdgeCache>>,
     control_secret: Option<String>,
     statics: Option<statics::StaticFiles>,
@@ -121,7 +127,7 @@ async fn run(args: Args) -> Result<(), String> {
     let workers = args
         .workers
         .unwrap_or_else(|| 2 * std::thread::available_parallelism().map_or(2, |n| n.get()));
-    let pool = Pool::start(
+    let (pool, ready) = Pool::start(
         WorkerConfig {
             php: args.php.clone(),
             script: args.script.clone(),
@@ -151,8 +157,21 @@ async fn run(args: Args) -> Result<(), String> {
     if let Some(secret) = &control_secret {
         write_control_file(&control_file, args.listen, secret);
     }
+    let guards = guard::Guards::new(ready.guards.unwrap_or_default(), Some(args.rate_limit));
+    if guards.routes() > 0 || args.rate_limit > 0 {
+        tracing::info!(
+            "guards: {} route rule(s){}",
+            guards.routes(),
+            if args.rate_limit > 0 {
+                format!(", {} req/s per IP", args.rate_limit)
+            } else {
+                String::new()
+            }
+        );
+    }
     let app = Arc::new(App {
         pool,
+        guards,
         edge: (args.edge_cache_mb > 0).then(|| {
             Arc::new(edge::EdgeCache::new(
                 args.edge_cache_mb * 1024 * 1024,
@@ -271,6 +290,13 @@ async fn route(app: &App, req: Request<Incoming>, peer: SocketAddr) -> Response<
                     .unwrap_or_else(|_| error(StatusCode::INTERNAL_SERVER_ERROR));
             }
         }
+    }
+
+    if let Some(answer) = app
+        .guards
+        .check(req.method(), req.uri().path(), req.headers(), peer.ip())
+    {
+        return answer;
     }
 
     let edge_key = app.edge.as_ref().and_then(|edge| {

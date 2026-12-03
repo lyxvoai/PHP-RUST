@@ -44,6 +44,35 @@ pub struct Ready {
     pub native: bool,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Rules Rust enforces before PHP: see `Application::guards()`.
+    #[serde(default)]
+    pub guards: Option<GuardSpec>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct GuardSpec {
+    #[serde(default)]
+    pub routes: Vec<GuardRoute>,
+    #[serde(default)]
+    pub login_path: String,
+    #[serde(default)]
+    pub session_cookie: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GuardRoute {
+    pub methods: Vec<String>,
+    pub path: String,
+    #[serde(default)]
+    pub limit: Option<Limit>,
+    #[serde(default)]
+    pub auth: bool,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy)]
+pub struct Limit {
+    pub max: u32,
+    pub per: u64,
 }
 
 pub async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, data: &[u8]) -> io::Result<()> {

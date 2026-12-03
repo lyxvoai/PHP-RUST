@@ -126,6 +126,21 @@ final class LyxvoServerTest extends TestCase
         self::assertSame(404, $status);
     }
 
+    public function testRouteRateLimitIsEnforcedInRust(): void
+    {
+        // RealtimeController::token has #[RateLimit(max: 30, per: 60)].
+        $statuses = [];
+        for ($i = 0; $i < 32; $i++) {
+            [$status, $headers] = self::get('/realtime/token', ['Accept: application/json'], 'POST');
+            $statuses[$status] = ($statuses[$status] ?? 0) + 1;
+            $last = $headers;
+        }
+        self::assertSame(2, $statuses[429] ?? 0, json_encode($statuses) ?: '');
+        self::assertSame(30, array_sum($statuses) - 2);
+        self::assertGreaterThanOrEqual(1, (int) ($last['retry-after'] ?? 0));
+        self::assertSame('nosniff', $last['x-content-type-options'] ?? null);
+    }
+
     public function testSecurityHeadersAndLimits(): void
     {
         [$status, $headers] = self::get('/health');

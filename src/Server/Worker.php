@@ -42,6 +42,7 @@ final class Worker
             'php' => PHP_VERSION,
             'lyxvo' => Application::VERSION,
             'native' => NativeMatcher::available(),
+            'guards' => $this->app->guards(),
             'warnings' => [
                 ...PhpVersionGuard::check(),
                 ...PhpVersionGuard::iniProblems($this->app->isProduction()),
