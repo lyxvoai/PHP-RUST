@@ -5,8 +5,8 @@ Rust handles the network, static files and route matching. Realtime chat,
 presence, calls and push come built in through Lyxvo Realtime.
 
 > Status: **0.1, early preview.** Core HTTP, routing, container, CLI, Lyxvo
-> Server, Lyxvo Validator, Lyxvo View and Lyxvo Realtime work and are tested.
-> Lyxvo DB, Lyxvo Queue and the rest of the roadmap are not built yet.
+> Server, Lyxvo Validator, Lyxvo View, Lyxvo DB and Lyxvo Realtime work and are
+> tested. Lyxvo Queue and the rest of the roadmap are not built yet.
 
 ```php
 use Lyxvo\Routing\Attribute\{Get, Post, Prefix};
@@ -42,15 +42,16 @@ final class OrderController
 | **Lyxvo CLI** | `php lyxvo serve`, `routes`, `make:controller`, `security:check` … | PHP |
 | **Lyxvo Validator** | Typed, attribute-based input validation with 422 errors per field | PHP |
 | **Lyxvo View** | `.lyxvo` templates: auto-escaping, layouts and blocks, compiled to PHP and cached | PHP |
+| **Lyxvo DB** | SQLite, MySQL/MariaDB, PostgreSQL: query builder, typed models, SQL migrations | PHP (PDO) |
 | **Lyxvo Realtime** | Chat, presence, live location, calls, push, signed webhooks via the [Lyxvo Realtime API](https://lyxvo.ai/docs/realtime/) | PHP |
 | `lyxvo-router` | The route matcher as a Rust crate ([crates.io](https://crates.io/crates/lyxvo-router)) | Rust |
 
-Planned: Lyxvo DB (models and queries), Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Auth, Lyxvo Mail,
+Planned: Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Auth, Lyxvo Mail,
 Lyxvo Debug, Lyxvo Docker, Lyxvo Starter kits, Lyxvo Shell, Lyxvo Format.
 
 ## Requirements
 
-- PHP **8.6** or newer (`mbstring`; `curl` recommended)
+- PHP **8.6** or newer (`mbstring`; `curl` recommended; `pdo_sqlite`, `pdo_mysql` or `pdo_pgsql` for Lyxvo DB)
 - For Lyxvo Server and Lyxvo Native: a release binary, or Rust 1.85+ to build them
 
 ## Quick start
@@ -187,6 +188,58 @@ extend layouts), `include`, `php`. Comments: `{# … #}`. `$view->share()`
 makes a value available to every template; `php lyxvo view:clear` removes
 compiled templates.
 
+## Lyxvo DB
+
+Set the connection in `.env` (`DB_DRIVER=sqlite|mysql|pgsql`, `DB_DATABASE`,
+`DB_HOST`, …). Values are always bound as parameters; column and table names
+are checked and quoted.
+
+```php
+use Lyxvo\Database\Database;
+
+$db->table('orders')
+    ->where('status', 'paid')
+    ->where('total', '>=', 100)
+    ->orderBy('id', 'desc')
+    ->limit(20)
+    ->get();
+
+$db->transaction(function (Database $db) { /* committed, or rolled back on error */ });
+```
+
+Models are typed classes; public properties are columns:
+
+```php
+use Lyxvo\Database\Model;
+use Lyxvo\Database\Attribute\Table;
+
+#[Table('orders')]
+final class Order extends Model
+{
+    public ?int $id = null;
+    public string $item;
+    public int $qty = 1;
+    public OrderStatus $status = OrderStatus::New;   // backed enum
+    public ?\DateTimeImmutable $paidAt = null;       // column paid_at
+}
+
+$order = new Order();
+$order->item = 'Coffee';
+$order->save();                                     // INSERT, sets $id
+
+Order::findOrFail($id);                             // 404 when missing
+Order::where('status', OrderStatus::Paid)->orderBy('id', 'desc')->get();
+```
+
+`update()` and `delete()` on a query refuse to run without a `where` (call
+`everything()` to mean it). Migrations are plain SQL files:
+
+```bash
+php lyxvo make:migration create_orders   # database/migrations/2026_12_03_120000_create_orders.sql
+php lyxvo migrate
+php lyxvo migrate:status
+```
+
 ## Middleware
 
 ```php
@@ -255,6 +308,8 @@ php lyxvo routes
 php lyxvo make:controller Order
 php lyxvo route:cache | route:clear
 php lyxvo view:clear
+php lyxvo make:migration create_orders
+php lyxvo migrate | migrate:status
 php lyxvo security:check [--offline]
 php lyxvo about
 ```
