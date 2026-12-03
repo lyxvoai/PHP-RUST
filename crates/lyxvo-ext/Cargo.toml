@@ -1,0 +1,17 @@
+[package]
+name = "lyxvo-ext"
+description = "Lyxvo native PHP extension (route matching and helpers in Rust)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "lyxvo"
+crate-type = ["cdylib"]
+
+[dependencies]
+ext-php-rs = "0.16"
+lyxvo-router.workspace = true

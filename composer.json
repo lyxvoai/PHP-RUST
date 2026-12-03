@@ -1,0 +1,59 @@
+{
+    "name": "lyxvo/framework",
+    "description": "Lyxvo: a modern PHP framework with a Rust core (app server, native router) and built-in Lyxvo Realtime.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "framework",
+        "php",
+        "rust",
+        "lyxvo",
+        "http",
+        "realtime"
+    ],
+    "homepage": "https://lyxvo.ai",
+    "authors": [
+        {
+            "name": "Lyxvo",
+            "homepage": "https://lyxvo.ai"
+        }
+    ],
+    "require": {
+        "php": ">=8.6.0",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "psr/container": "^2.0"
+    },
+    "suggest": {
+        "ext-curl": "Faster HTTP client for the Lyxvo Realtime plugin",
+        "ext-pcntl": "Lets `lyx serve` hand the process over to lyxvo-server",
+        "ext-lyxvo": "Native Rust router (build with `cargo build -p lyxvo-ext --release`)"
+    },
+    "autoload": {
+        "psr-4": {
+            "Lyxvo\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Lyxvo\\Tests\\": "tests/",
+            "App\\": "tests/app/app/"
+        }
+    },
+    "bin": [
+        "bin/lyx"
+    ],
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse --memory-limit=1G"
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "require-dev": {
+        "phpstan/phpstan": "^2.3",
+        "phpunit/phpunit": "^13.4"
+    }
+}
