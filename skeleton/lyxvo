@@ -1,0 +1,14 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Lyxvo CLI for this app: `php lyxvo serve`, `php lyxvo routes`, ...
+foreach ([__DIR__ . '/vendor/autoload.php', __DIR__ . '/../vendor/autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+exit(Lyxvo\Console\Console::main(__DIR__, $argv));

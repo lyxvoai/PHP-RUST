@@ -1,0 +1,16 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Lyxvo CLI, installed as vendor/bin/lyxvo. Runs against the app in the
+// current directory. New apps ship their own ./lyxvo script (see skeleton/).
+
+foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+exit(Lyxvo\Console\Console::main(getcwd() ?: '.', $argv));

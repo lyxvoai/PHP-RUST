@@ -2,7 +2,7 @@
 //!
 //! Rust handles the network (HTTP/1.1 and HTTP/2, keep-alive, timeouts, body
 //! limits, static files, security headers); PHP workers that stay in memory
-//! run the application. Start it with `php bin/lyx serve` or directly:
+//! run the application. Start it with `php lyxvo serve` or directly:
 //!
 //! ```text
 //! lyxvo-server --root . --listen 0.0.0.0:8080 --workers 8
@@ -36,14 +36,14 @@ struct Args {
     /// Address to listen on.
     #[arg(long, env = "LYXVO_LISTEN", default_value = "127.0.0.1:8080")]
     listen: SocketAddr,
-    /// Application root (the directory that holds bin/lyx).
+    /// Application root (the directory that holds lyxvo).
     #[arg(long, env = "LYXVO_ROOT", default_value = ".")]
     root: PathBuf,
     /// Public directory for static files, relative to the root.
     #[arg(long, env = "LYXVO_PUBLIC", default_value = "public")]
     public: PathBuf,
     /// Worker entry script, relative to the root.
-    #[arg(long, env = "LYXVO_WORKER_SCRIPT", default_value = "bin/lyx")]
+    #[arg(long, env = "LYXVO_WORKER_SCRIPT", default_value = "lyxvo")]
     script: PathBuf,
     /// PHP binary.
     #[arg(long, env = "LYXVO_PHP", default_value = "php")]
