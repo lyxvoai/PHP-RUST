@@ -45,6 +45,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build Lyxvo Server (for the end-to-end tests)
         run: cargo build -p lyxvo-server --release
+      - name: Install LLVM 18 for PHP bindings (bindgen)
+        if: matrix.native
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 libclang-18-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - name: Build and enable Lyxvo Native
         if: matrix.native
         run: |

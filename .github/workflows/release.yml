@@ -58,6 +58,11 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install LLVM 18 for PHP bindings (bindgen)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 libclang-18-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - run: cargo build -p lyxvo-native --release
       - name: Package
         run: |
