@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Lyxvo\Foundation;
 
+use Lyxvo\Auth\AuthProvider;
 use Lyxvo\Config\Config;
 use Lyxvo\Config\Env;
 use Lyxvo\Container\Container;
@@ -33,7 +34,7 @@ final class Application
     public const string VERSION = '0.1.0';
 
     /** Built-in plugins, registered before the app's own providers. */
-    private const array CORE_PROVIDERS = [DatabaseProvider::class, ViewProvider::class, RealtimeProvider::class];
+    private const array CORE_PROVIDERS = [DatabaseProvider::class, AuthProvider::class, ViewProvider::class, RealtimeProvider::class];
 
     public readonly Container $container;
     public readonly Router $router;

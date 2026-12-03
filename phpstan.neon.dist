@@ -4,5 +4,6 @@ parameters:
     paths:
         - src
         - skeleton/app
+        - tests/Fixtures
     scanFiles:
         - stubs/lyxvo-native.php

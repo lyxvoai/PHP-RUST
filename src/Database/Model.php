@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Lyxvo\Database;
 
 use Lyxvo\Database\Attribute\Column;
+use Lyxvo\Database\Attribute\Hidden;
 use Lyxvo\Database\Attribute\Id;
 use Lyxvo\Database\Attribute\Ignore;
 use Lyxvo\Database\Attribute\Table;
@@ -30,14 +31,14 @@ use Lyxvo\Http\HttpException;
  *     Order::where('status', OrderStatus::Paid)->orderBy('id', 'desc')->get();
  *
  * Property names map to snake_case columns unless #[Column] says otherwise;
- * #[Ignore] skips a property. Values are converted both ways: int, float,
+ * #[Ignore] skips a property; #[Hidden] keeps a column out of toArray() and JSON. Values are converted both ways: int, float,
  * bool, string, backed enums, DateTimeImmutable and arrays (JSON).
  */
 abstract class Model implements \JsonSerializable
 {
     private static ?\Closure $resolver = null;
 
-    /** @var array<class-string, array{table: string, id: string, idColumn: string, columns: array<string, string>, types: array<string, ?\ReflectionNamedType>}> */
+    /** @var array<class-string, array{table: string, id: string, idColumn: string, columns: array<string, string>, types: array<string, ?\ReflectionNamedType>, hidden: array<string, true>}> */
     private static array $meta = [];
 
     /** @var \WeakMap<Model, true>|null persisted models */
@@ -155,11 +156,12 @@ abstract class Model implements \JsonSerializable
         }
     }
 
-    /** @return array<string, mixed> property => value (initialized properties only) */
+    /** @return array<string, mixed> property => value (initialized, not #[Hidden]) */
     public function toArray(): array
     {
         $out = [];
-        foreach (array_keys(self::meta(static::class)['columns']) as $property) {
+        $meta = self::meta(static::class);
+        foreach (array_keys(array_diff_key($meta['columns'], $meta['hidden'])) as $property) {
             $ref = new \ReflectionProperty($this, $property);
             if ($ref->isInitialized($this)) {
                 $out[$property] = $this->{$property};
@@ -204,7 +206,7 @@ abstract class Model implements \JsonSerializable
 
     /**
      * @param class-string $class
-     * @return array{table: string, id: string, idColumn: string, columns: array<string, string>, types: array<string, ?\ReflectionNamedType>}
+     * @return array{table: string, id: string, idColumn: string, columns: array<string, string>, types: array<string, ?\ReflectionNamedType>, hidden: array<string, true>}
      */
     private static function meta(string $class): array
     {
@@ -217,6 +219,7 @@ abstract class Model implements \JsonSerializable
             ?? self::snake($ref->getShortName()) . 's';
         $columns = [];
         $types = [];
+        $hidden = [];
         $id = null;
         foreach ($ref->getProperties(\ReflectionProperty::IS_PUBLIC) as $p) {
             if ($p->isStatic() || $p->getAttributes(Ignore::class) !== []) {
@@ -226,12 +229,15 @@ abstract class Model implements \JsonSerializable
             $columns[$name] = ($p->getAttributes(Column::class)[0] ?? null)?->newInstance()->name ?? self::snake($name);
             $type = $p->getType();
             $types[$name] = $type instanceof \ReflectionNamedType ? $type : null;
+            if ($p->getAttributes(Hidden::class) !== []) {
+                $hidden[$name] = true;
+            }
             if ($p->getAttributes(Id::class) !== []) {
                 $id = $name;
             }
         }
         $id ??= isset($columns['id']) ? 'id' : throw new DatabaseException("{$class} needs an \$id property or an #[Id] attribute.");
-        return self::$meta[$class] = ['table' => $table, 'id' => $id, 'idColumn' => $columns[$id], 'columns' => $columns, 'types' => $types];
+        return self::$meta[$class] = ['table' => $table, 'id' => $id, 'idColumn' => $columns[$id], 'columns' => $columns, 'types' => $types, 'hidden' => $hidden];
     }
 
     private static function cast(mixed $value, ?\ReflectionNamedType $type, string $where): mixed

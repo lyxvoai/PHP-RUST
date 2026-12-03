@@ -35,6 +35,7 @@ final class Console
             Command\MigrateCommand::class,
             Command\MigrateStatusCommand::class,
             Command\MakeMigrationCommand::class,
+            Command\MakeAuthCommand::class,
             Command\SecurityCheckCommand::class,
             Command\MakeControllerCommand::class,
             Command\AboutCommand::class,

@@ -1,0 +1,18 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Input;
+
+use Lyxvo\Validation\Input;
+use Lyxvo\Validation\Rule\Length;
+use Lyxvo\Validation\Rule\NotBlank;
+
+final class LoginInput implements Input
+{
+    public function __construct(
+        #[NotBlank, Length(max: 255)] public string $email,
+        #[NotBlank, Length(max: 200)] public string $password,
+    ) {
+    }
+}

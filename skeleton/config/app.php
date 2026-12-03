@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Lyxvo\Config\Env;
 use Lyxvo\Http\Middleware\CrossOriginProtection;
 use Lyxvo\Http\Middleware\SecurityHeaders;
+use Lyxvo\Session\StartSession;
 
 return [
     'name' => Env::string('APP_NAME', 'Lyxvo'),
@@ -24,6 +25,7 @@ return [
     'middleware' => [
         SecurityHeaders::class,
         CrossOriginProtection::class,
+        StartSession::class,
     ],
 
     // Your plugins (classes implementing Lyxvo\Foundation\Provider).

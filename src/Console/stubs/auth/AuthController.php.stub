@@ -1,0 +1,141 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers;
+
+use App\Http\Input\LoginInput;
+use App\Http\Input\RegisterInput;
+use App\Models\User;
+use Lyxvo\Auth\Auth;
+use Lyxvo\Auth\Authenticate;
+use Lyxvo\Http\HttpException;
+use Lyxvo\Http\Request;
+use Lyxvo\Http\Response;
+use Lyxvo\Routing\Attribute\Delete;
+use Lyxvo\Routing\Attribute\Get;
+use Lyxvo\Routing\Attribute\Middleware;
+use Lyxvo\Routing\Attribute\Post;
+use Lyxvo\Security\RateLimiter;
+use Lyxvo\Validation\ValidationException;
+use Lyxvo\View\View;
+
+/**
+ * Sign-in for browsers (session cookie) and APIs (JSON + Bearer tokens).
+ * Created by `php lyxvo make:auth`; change it as you like.
+ */
+final class AuthController
+{
+    public function __construct(private readonly Auth $auth)
+    {
+    }
+
+    #[Get('/login', name: 'login')]
+    public function loginForm(Request $request, View $view): Response
+    {
+        if ($this->auth->check($request)) {
+            return Response::redirect('/dashboard');
+        }
+        return $view->response('auth/login', [
+            'error' => $request->session()->get('error'),
+            'email' => $request->session()->get('email', ''),
+        ]);
+    }
+
+    #[Post('/login')]
+    public function login(Request $request, LoginInput $input): Response
+    {
+        $user = $this->auth->attempt($request, mb_strtolower(trim($input->email)), $input->password);
+        if ($user === null) {
+            return $this->fail($request, '/login', 'email', 'Email or password is wrong.', $input->email);
+        }
+        return $request->wantsJson() ? Response::json(['user' => $user]) : Response::redirect('/dashboard', 303);
+    }
+
+    #[Get('/register', name: 'register')]
+    public function registerForm(Request $request, View $view): Response
+    {
+        return $view->response('auth/register', [
+            'error' => $request->session()->get('error'),
+            'email' => $request->session()->get('email', ''),
+        ]);
+    }
+
+    #[Post('/register')]
+    public function register(Request $request, RegisterInput $input, RateLimiter $limiter): Response
+    {
+        $limiter->hit('register:' . $request->ip(), 10, 3600);
+        $email = mb_strtolower(trim($input->email));
+        if (User::where('email', $email)->exists()) {
+            return $this->fail($request, '/register', 'email', 'This email is already registered.', $email);
+        }
+        $user = new User();
+        $user->name = trim($input->name);
+        $user->email = $email;
+        $user->setPassword($input->password);
+        $user->createdAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $user->save();
+        $this->auth->login($request, $user);
+        return $request->wantsJson() ? Response::json(['user' => $user], 201) : Response::redirect('/dashboard', 303);
+    }
+
+    #[Post('/logout', name: 'logout')]
+    public function logout(Request $request): Response
+    {
+        $this->auth->logout($request);
+        return $request->wantsJson() ? Response::noContent() : Response::redirect('/', 303);
+    }
+
+    #[Get('/dashboard', name: 'dashboard')]
+    #[Middleware(Authenticate::class)]
+    public function dashboard(Request $request, View $view): Response
+    {
+        return $view->response('dashboard', ['user' => $this->auth->user($request)]);
+    }
+
+    /** @return array<string, mixed> */
+    #[Get('/api/me')]
+    #[Middleware(Authenticate::class)]
+    public function me(Request $request): array
+    {
+        return ['user' => $this->auth->user($request)];
+    }
+
+    /** Create an API token. The token is shown only in this response. */
+    #[Post('/api/tokens')]
+    #[Middleware(Authenticate::class)]
+    public function createToken(Request $request): Response
+    {
+        if (!$this->auth->can($request, 'tokens')) {
+            throw new HttpException(403);
+        }
+        $name = $request->input('name');
+        if (!is_string($name) || trim($name) === '' || mb_strlen($name) > 100) {
+            throw new ValidationException(['name' => ['Give the token a name (at most 100 characters).']]);
+        }
+        $user = $this->auth->user($request) ?? throw new HttpException(401);
+        $token = $this->auth->tokens()->create($user, trim($name), ['*'], new \DateTimeImmutable('+1 year'));
+        return Response::json($token, 201);
+    }
+
+    #[Delete('/api/tokens/{id:int}')]
+    #[Middleware(Authenticate::class)]
+    public function revokeToken(Request $request, int $id): Response
+    {
+        $user = $this->auth->user($request) ?? throw new HttpException(401);
+        if (!$this->auth->tokens()->revokeFor($user, $id)) {
+            throw new HttpException(404);
+        }
+        return Response::noContent();
+    }
+
+    private function fail(Request $request, string $back, string $field, string $message, string $email): Response
+    {
+        if ($request->wantsJson()) {
+            throw new ValidationException([$field => [$message]]);
+        }
+        $request->session()->flash('error', $message);
+        $request->session()->flash('email', $email);
+        return Response::redirect($back, 303);
+    }
+}

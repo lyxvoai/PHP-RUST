@@ -210,6 +210,20 @@ final class Request
         return clone($this, ['attributes' => [...$this->attributes, $key => $value]]);
     }
 
+    /** The visitor's session (needs the Lyxvo\Session\StartSession middleware). */
+    public function session(): \Lyxvo\Session\Session
+    {
+        $session = $this->attributes['_session'] ?? null;
+        return $session instanceof \Lyxvo\Session\Session
+            ? $session
+            : throw new \LogicException('No session: add Lyxvo\Session\StartSession to app.middleware.');
+    }
+
+    public function hasSession(): bool
+    {
+        return ($this->attributes['_session'] ?? null) instanceof \Lyxvo\Session\Session;
+    }
+
     /** Route parameter by name (always a string; controllers get typed values). */
     public function param(string $name, ?string $default = null): ?string
     {

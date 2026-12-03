@@ -5,8 +5,8 @@ Rust handles the network, static files and route matching. Realtime chat,
 presence, calls and push come built in through Lyxvo Realtime.
 
 > Status: **0.1, early preview.** Core HTTP, routing, container, CLI, Lyxvo
-> Server, Lyxvo Validator, Lyxvo View, Lyxvo DB and Lyxvo Realtime work and are
-> tested. Lyxvo Queue and the rest of the roadmap are not built yet.
+> Server, Lyxvo Validator, Lyxvo View, Lyxvo DB, Lyxvo Auth and Lyxvo Realtime
+> work and are tested. Lyxvo Queue and the rest of the roadmap are not built yet.
 
 ```php
 use Lyxvo\Routing\Attribute\{Get, Post, Prefix};
@@ -43,10 +43,11 @@ final class OrderController
 | **Lyxvo Validator** | Typed, attribute-based input validation with 422 errors per field | PHP |
 | **Lyxvo View** | `.lyxvo` templates: auto-escaping, layouts and blocks, compiled to PHP and cached | PHP |
 | **Lyxvo DB** | SQLite, MySQL/MariaDB, PostgreSQL: query builder, typed models, SQL migrations | PHP (PDO) |
+| **Lyxvo Auth** | Sessions, sign-in, API tokens, rate limiting; `make:auth` scaffolds it all | PHP |
 | **Lyxvo Realtime** | Chat, presence, live location, calls, push, signed webhooks via the [Lyxvo Realtime API](https://lyxvo.ai/docs/realtime/) | PHP |
 | `lyxvo-router` | The route matcher as a Rust crate ([crates.io](https://crates.io/crates/lyxvo-router)) | Rust |
 
-Planned: Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Auth, Lyxvo Mail,
+Planned: Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Mail,
 Lyxvo Debug, Lyxvo Docker, Lyxvo Starter kits, Lyxvo Shell, Lyxvo Format.
 
 ## Requirements
@@ -240,6 +241,38 @@ php lyxvo migrate
 php lyxvo migrate:status
 ```
 
+## Lyxvo Auth
+
+```bash
+php lyxvo make:auth     # User model, AuthController, views, migration
+php lyxvo migrate       # then open /register
+```
+
+You get `/register`, `/login`, `/logout`, a protected `/dashboard`, and an
+API: `GET /api/me`, `POST /api/tokens`, `DELETE /api/tokens/{id}`. Protect
+any route with `#[Middleware(Authenticate::class)]`; browsers are sent to
+`/login`, APIs get 401.
+
+```php
+#[Get('/orders')]
+#[Middleware(Authenticate::class)]
+public function index(Request $request, Auth $auth): array
+{
+    return Order::where('user_id', $auth->id($request))->get();
+}
+```
+
+- **Sessions** (`StartSession` middleware, file or database store): random
+  256-bit ids, `HttpOnly; SameSite=Lax` cookie (`Secure` on HTTPS), a cookie
+  only once there is data, flash messages via `$request->session()->flash()`.
+- **Sign-in** renews the session id, takes the same time whether the user
+  exists or not, is rate limited per login and IP (429 + `Retry-After`), and
+  rehashes passwords when Argon2id settings change. Changing a password
+  ends the user's other sessions.
+- **API tokens** look like `lyxvo_<id>_<64 hex>`; only a SHA-256 is stored.
+  Tokens carry abilities (`$auth->can($request, 'orders:write')`) and can expire.
+- `Auth` keeps no state between requests, so it is safe in long-running workers.
+
 ## Middleware
 
 ```php
@@ -310,6 +343,7 @@ php lyxvo route:cache | route:clear
 php lyxvo view:clear
 php lyxvo make:migration create_orders
 php lyxvo migrate | migrate:status
+php lyxvo make:auth
 php lyxvo security:check [--offline]
 php lyxvo about
 ```
