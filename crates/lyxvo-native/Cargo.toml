@@ -1,6 +1,6 @@
 [package]
-name = "lyxvo-ext"
-description = "Lyxvo native PHP extension (route matching and helpers in Rust)"
+name = "lyxvo-native"
+description = "Lyxvo Native: PHP extension written in Rust (native router and helpers for the Lyxvo framework)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

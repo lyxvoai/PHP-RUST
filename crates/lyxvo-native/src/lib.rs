@@ -1,4 +1,4 @@
-//! Lyxvo native extension.
+//! Lyxvo Native: the Lyxvo PHP extension, written in Rust.
 //!
 //! Exposes `Lyxvo\Native\Router`, used automatically by
 //! `Lyxvo\Routing\Router` when `extension_loaded('lyxvo')` is true.

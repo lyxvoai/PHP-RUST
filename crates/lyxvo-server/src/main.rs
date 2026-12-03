@@ -1,4 +1,4 @@
-//! `lyxvo-server`: the Lyxvo application server.
+//! Lyxvo Server (`lyxvo-server`): the Lyxvo application server.
 //!
 //! Rust handles the network (HTTP/1.1 and HTTP/2, keep-alive, timeouts, body
 //! limits, static files, security headers); PHP workers that stay in memory

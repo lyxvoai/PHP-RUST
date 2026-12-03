@@ -1,6 +1,6 @@
 [package]
 name = "lyxvo-server"
-description = "Lyxvo application server: HTTP/1.1 + HTTP/2 in Rust with a pool of persistent PHP workers"
+description = "Lyxvo Server: HTTP/1.1 + HTTP/2 application server in Rust with a pool of persistent PHP workers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

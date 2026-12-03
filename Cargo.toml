@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lyxvo-router", "crates/lyxvo-server", "crates/lyxvo-ext"]
+members = ["crates/lyxvo-router", "crates/lyxvo-server", "crates/lyxvo-native"]
 default-members = ["crates/lyxvo-router", "crates/lyxvo-server"]
 
 [workspace.package]
