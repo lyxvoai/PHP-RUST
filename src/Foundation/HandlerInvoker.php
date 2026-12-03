@@ -10,6 +10,8 @@ use Lyxvo\Http\HttpException;
 use Lyxvo\Http\Request;
 use Lyxvo\Http\Response;
 use Lyxvo\Routing\RouteDefinition;
+use Lyxvo\Validation\Input;
+use Lyxvo\Validation\Validator;
 use ReflectionFunctionAbstract;
 use ReflectionNamedType;
 use ReflectionParameter;
@@ -21,6 +23,8 @@ use ReflectionParameter;
  *     #[Get('/orders/{id:int}')]
  *     public function show(int $id, Request $request, OrderRepository $orders): array
  *
+ * Parameters typed with a Lyxvo\Validation\Input class are filled from the
+ * request body and query and validated (422 on failure).
  * Route parameters are matched by name and cast to the declared type
  * (int, float, bool, string or a backed enum; an unknown enum value is a
  * 404). Request is injected by type; anything else comes from the container.
@@ -79,6 +83,9 @@ final class HandlerInvoker
 
         if ($typeName === Request::class) {
             return $request;
+        }
+        if ($type instanceof ReflectionNamedType && is_subclass_of($type->getName(), Input::class)) {
+            return $this->container->get(Validator::class)->validate($type->getName(), $request->all());
         }
         if (array_key_exists($p->getName(), $params)) {
             return self::cast($params[$p->getName()], $typeName, $p->getName());

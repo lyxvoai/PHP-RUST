@@ -15,6 +15,7 @@ use Lyxvo\Routing\Attribute\Prefix;
 use Lyxvo\Tests\Fixtures\OrderStatus;
 use Lyxvo\Tests\Fixtures\RequireToken;
 use Lyxvo\Tests\Fixtures\Counter;
+use Lyxvo\Tests\Fixtures\CreateOrder;
 
 #[Prefix('/orders', name: 'orders.')]
 final class OrderController
@@ -49,6 +50,13 @@ final class OrderController
     public function delete(int $id): null
     {
         return null;
+    }
+
+    /** @return array<string, mixed> */
+    #[Post('/validated')]
+    public function validated(CreateOrder $input): array
+    {
+        return ['item' => $input->item, 'qty' => $input->qty, 'status' => $input->status->value, 'gift' => $input->gift, 'city' => $input->address?->city];
     }
 
     #[Get('/boom')]

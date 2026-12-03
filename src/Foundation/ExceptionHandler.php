@@ -32,6 +32,9 @@ class ExceptionHandler
 
         if ($request->wantsJson()) {
             $body = ['error' => ['status' => $status, 'message' => $message]];
+            if ($e instanceof HttpException && $status < 500) {
+                $body['error'] = [...$body['error'], ...$e->details];
+            }
             if ($this->debug) {
                 $body['error']['exception'] = $e::class;
                 $body['error']['at'] = $e->getFile() . ':' . $e->getLine();
@@ -39,7 +42,7 @@ class ExceptionHandler
             }
             $response = Response::json($body, $status);
         } else {
-            $response = Response::html($this->page($status, $message, $e), $status);
+            $response = Response::html($this->page($status, $message, $e, $e instanceof HttpException && $status < 500 ? $e->details : []), $status);
         }
         if ($e instanceof HttpException) {
             foreach ($e->headers as $name => $value) {
@@ -55,12 +58,22 @@ class ExceptionHandler
         error_log(sprintf('lyxvo: %s%s: %s at %s:%d', $e::class, $where, $e->getMessage(), $e->getFile(), $e->getLine()));
     }
 
-    private function page(int $status, string $message, \Throwable $e): string
+    /** @param array<string, mixed> $info */
+    private function page(int $status, string $message, \Throwable $e, array $info = []): string
     {
         $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $details = '';
+        if (is_array($info['fields'] ?? null)) {
+            $details .= '<ul>';
+            foreach ($info['fields'] as $field => $messages) {
+                foreach ((array) $messages as $m) {
+                    $details .= '<li><strong>' . $h((string) $field) . '</strong>: ' . $h(is_string($m) ? $m : '') . '</li>';
+                }
+            }
+            $details .= '</ul>';
+        }
         if ($this->debug) {
-            $details = '<pre style="white-space:pre-wrap;font-size:13px;background:#f4f4f5;padding:16px;border-radius:8px;overflow:auto">'
+            $details .= '<pre style="white-space:pre-wrap;font-size:13px;background:#f4f4f5;padding:16px;border-radius:8px;overflow:auto">'
                 . $h($e::class . ' at ' . $e->getFile() . ':' . $e->getLine() . "\n\n" . $e->getTraceAsString())
                 . '</pre>';
         }
