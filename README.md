@@ -5,8 +5,8 @@ Rust handles the network, static files and route matching. Realtime chat,
 presence, calls and push come built in through Lyxvo Realtime.
 
 > Status: **0.1, early preview.** Core HTTP, routing, container, CLI, Lyxvo
-> Server, Lyxvo Validator and Lyxvo Realtime work and are tested. Lyxvo View, Lyxvo DB, Lyxvo
-> Queue and the rest of the roadmap are not built yet.
+> Server, Lyxvo Validator, Lyxvo View and Lyxvo Realtime work and are tested.
+> Lyxvo DB, Lyxvo Queue and the rest of the roadmap are not built yet.
 
 ```php
 use Lyxvo\Routing\Attribute\{Get, Post, Prefix};
@@ -41,10 +41,11 @@ final class OrderController
 | **Lyxvo Native** | PHP extension: route matching in Rust (optional; a PHP fallback follows the same rules) | Rust |
 | **Lyxvo CLI** | `php lyxvo serve`, `routes`, `make:controller`, `security:check` … | PHP |
 | **Lyxvo Validator** | Typed, attribute-based input validation with 422 errors per field | PHP |
+| **Lyxvo View** | `.lyxvo` templates: auto-escaping, layouts and blocks, compiled to PHP and cached | PHP |
 | **Lyxvo Realtime** | Chat, presence, live location, calls, push, signed webhooks via the [Lyxvo Realtime API](https://lyxvo.ai/docs/realtime/) | PHP |
 | `lyxvo-router` | The route matcher as a Rust crate ([crates.io](https://crates.io/crates/lyxvo-router)) | Rust |
 
-Planned: Lyxvo View (templates), Lyxvo DB (models and queries), Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Auth, Lyxvo Mail,
+Planned: Lyxvo DB (models and queries), Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Auth, Lyxvo Mail,
 Lyxvo Debug, Lyxvo Docker, Lyxvo Starter kits, Lyxvo Shell, Lyxvo Format.
 
 ## Requirements
@@ -150,6 +151,42 @@ public function create(CreateOrder $input): Response { /* $input is valid */ }
 Rules: `NotBlank`, `Length`, `Range`, `Email`, `Url`, `Pattern`, `In`, or
 your own class implementing `Lyxvo\Validation\Rule\Rule`.
 
+## Lyxvo View
+
+Templates live in `resources/views/*.lyxvo`. Output is HTML-escaped by
+default; templates compile to PHP once and are cached in
+`bootstrap/cache/views` (recompiled on change in debug mode).
+
+```
+{% layout 'layouts/app' %}
+
+{% block title %}Orders{% endblock %}
+
+{% block content %}
+  <h1>{{ $user->name }}</h1>             {# escaped #}
+  {% for $orders as $order %}
+    {% include 'orders/row', ['order' => $order] %}
+  {% empty %}
+    <p>No orders yet.</p>
+  {% endfor %}
+  {% if $user->isAdmin %}<a href="/admin">Admin</a>{% endif %}
+  {{ raw($trustedHtml) }}                {# not escaped: only for HTML you trust #}
+{% endblock %}
+```
+
+```php
+#[Get('/orders')]
+public function index(View $view): Response
+{
+    return $view->response('orders/index', ['user' => $user, 'orders' => $orders]);
+}
+```
+
+Tags: `if`/`elseif`/`else`, `for`/`empty`, `layout`, `block` (layouts can
+extend layouts), `include`, `php`. Comments: `{# … #}`. `$view->share()`
+makes a value available to every template; `php lyxvo view:clear` removes
+compiled templates.
+
 ## Middleware
 
 ```php
@@ -217,6 +254,7 @@ php lyxvo serve [--host= --port= --workers=]
 php lyxvo routes
 php lyxvo make:controller Order
 php lyxvo route:cache | route:clear
+php lyxvo view:clear
 php lyxvo security:check [--offline]
 php lyxvo about
 ```

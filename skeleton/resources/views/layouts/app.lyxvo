@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Lyxvo{% endblock %}</title>
+<body style="font-family:system-ui,sans-serif;max-width:640px;margin:15vh auto;padding:0 16px">
+{% block content %}{% endblock %}
+</body>
+</html>

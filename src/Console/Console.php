@@ -31,6 +31,7 @@ final class Console
             Command\RoutesCommand::class,
             Command\RouteCacheCommand::class,
             Command\RouteClearCommand::class,
+            Command\ViewClearCommand::class,
             Command\SecurityCheckCommand::class,
             Command\MakeControllerCommand::class,
             Command\AboutCommand::class,
