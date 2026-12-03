@@ -1,0 +1,206 @@
+# Lyxvo
+
+**A modern PHP framework with a Rust core.** You write your app in PHP 8.6;
+Rust handles the network, static files and route matching. Realtime chat,
+presence, calls and push come built in through Lyxvo Realtime.
+
+> Status: **0.1, early preview.** Core HTTP, routing, container, CLI, Lyxvo
+> Server and Lyxvo Realtime work and are tested. Lyxvo View, Lyxvo DB, Lyxvo
+> Queue and the rest of the roadmap are not built yet.
+
+```php
+use Lyxvo\Routing\Attribute\{Get, Post, Prefix};
+use Lyxvo\Http\{Request, Response};
+
+#[Prefix('/orders', name: 'orders.')]
+final class OrderController
+{
+    public function __construct(private readonly OrderRepository $orders) {}
+
+    #[Get('/{id:int}', name: 'show')]
+    public function show(int $id): array          // returned arrays become JSON
+    {
+        return $this->orders->find($id);
+    }
+
+    #[Post('/')]
+    public function create(Request $request): Response
+    {
+        $order = $this->orders->create($request->input('item'));
+        return Response::json($order, 201);
+    }
+}
+```
+
+## Components
+
+| Component | What it does | Built with |
+|---|---|---|
+| **Lyxvo Core** | Container, HTTP request/response, routing, middleware, config | PHP 8.6 |
+| **Lyxvo Server** | App server: HTTP/1.1 + HTTP/2, keeps PHP workers in memory, static files, limits, security headers | Rust |
+| **Lyxvo Native** | PHP extension: route matching in Rust (optional; a PHP fallback follows the same rules) | Rust |
+| **Lyxvo CLI** | `php lyxvo serve`, `routes`, `make:controller`, `security:check` … | PHP |
+| **Lyxvo Realtime** | Chat, presence, live location, calls, push, signed webhooks via the [Lyxvo Realtime API](https://lyxvo.ai/docs/realtime/) | PHP |
+| `lyxvo-router` | The route matcher as a Rust crate ([crates.io](https://crates.io/crates/lyxvo-router)) | Rust |
+
+Planned: Lyxvo View (templates), Lyxvo DB (models and queries), Lyxvo
+Validator, Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Auth, Lyxvo Mail,
+Lyxvo Debug, Lyxvo Docker, Lyxvo Starter kits, Lyxvo Shell, Lyxvo Format.
+
+## Requirements
+
+- PHP **8.6** or newer (`mbstring`; `curl` recommended)
+- For Lyxvo Server and Lyxvo Native: a release binary, or Rust 1.85+ to build them
+
+## Quick start
+
+> `lyxvo/framework` and `lyxvo/starter` are not on Packagist yet. Until they
+> are, clone this repository and run the starter app in `skeleton/`.
+
+```bash
+composer create-project lyxvo/starter my-app
+cd my-app
+php lyxvo serve            # http://127.0.0.1:8080
+```
+
+`php lyxvo serve` starts **Lyxvo Server** when it finds the binary
+(`LYXVO_SERVER`, `vendor/bin`, `bin/` or `PATH`). Without it, it falls back
+to PHP's built-in server for development and says so.
+
+Build the Rust parts from source:
+
+```bash
+cargo build -p lyxvo-server --release   # target/release/lyxvo-server
+cargo build -p lyxvo-native --release   # target/release/liblyxvo.so
+```
+
+Enable Lyxvo Native in **php.ini** (`extension=/path/to/liblyxvo.so`), not
+with `php -d`: Lyxvo Server starts its workers with the plain PHP binary.
+`php lyxvo about` shows whether it is active.
+
+## How a request runs
+
+```
+client ──► Lyxvo Server (Rust)
+             ├─ static file in public/? ──► served directly (no PHP)
+             └─ otherwise ──► free PHP worker (already booted)
+                               └─ Lyxvo Core: route → middleware → controller
+```
+
+Each worker boots the app **once** and then serves requests in a loop, so
+config, routes and services are not rebuilt per request. Workers are
+replaced after `--max-requests` (default 1000), after a timeout, or if they
+crash. The wire format is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Routing
+
+Routes are attributes on controller methods in `app/Http/Controllers`:
+
+| Pattern | Matches |
+|---|---|
+| `/users/{id}` | any segment |
+| `/users/{id:int}` | typed: `int`, `uuid`, `slug`, `alpha` |
+| `/files/{path*}` | catch-all (last segment only) |
+
+Controller arguments are filled by name and type: route parameters are cast
+to `int`, `float`, `bool`, `string` or a backed enum (unknown value → 404);
+`Request` is injected; any other class comes from the container.
+
+Return a `Response`, a string (HTML), an array or object (JSON), or `null`
+(204). Throw `HttpException(422, 'message')` to answer with a status.
+
+Small apps can also register closures in `routes.php`:
+
+```php
+return function (Lyxvo\Routing\Router $router): void {
+    $router->get('/ping', fn () => ['pong' => true]);
+};
+```
+
+## Middleware
+
+```php
+final class RequireApiKey implements Lyxvo\Http\Middleware\Middleware
+{
+    public function process(Request $request, Closure $next): Response
+    {
+        if ($request->header('x-api-key') !== Env::get('API_KEY')) {
+            throw new HttpException(401);
+        }
+        return $next($request);
+    }
+}
+```
+
+Use it on a route or controller with `#[Middleware(RequireApiKey::class)]`,
+or globally in `config/app.php`.
+
+## Security by default
+
+- **Security headers** on every response: CSP, `nosniff`, frame and referrer
+  policy, permissions policy, HSTS on HTTPS (`config/security.php`).
+- **CSRF protection without tokens:** cross-site `POST`/`PUT`/`PATCH`/`DELETE`
+  from browsers is refused using `Sec-Fetch-Site` and `Origin`. Opt a route
+  out with `#[AllowCrossOrigin]` only when it verifies requests another way
+  (signed webhooks).
+- **Lyxvo Server:** request body limit (8 MB), header and request timeouts,
+  no access to dotfiles, `.php` sources or paths outside `public/`.
+- **Responses:** header values with CR/LF are rejected; redirects accept only
+  relative paths or http(s) URLs; cookies default to `Secure; HttpOnly;
+  SameSite=Lax`.
+- **Errors:** details only with `APP_DEBUG=true`.
+- **Passwords:** Argon2id via `Lyxvo\Security\Password`.
+- **Patched PHP:** Lyxvo requires PHP 8.6+. Workers report a PHP version
+  with a newer security release at start-up, and `php lyxvo security:check`
+  asks php.net for the current release of your branch and checks
+  `php.ini` and app settings.
+
+See [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## Lyxvo Realtime
+
+Set `LYXVO_REALTIME_APP_ID`, `LYXVO_REALTIME_SECRET` and
+`LYXVO_REALTIME_WEBHOOK_SECRET` in `.env` (from
+[Realtime API in the Lyxvo studio](https://lyxvo.ai/studio/realtime/)), then inject
+`Lyxvo\Realtime\Realtime`:
+
+```php
+#[Post('/realtime/token')]
+public function token(Realtime $realtime, Request $request): array
+{
+    $user = $this->auth->user($request);              // your own sign-in
+    return $realtime->token((string) $user->id, $user->name, ['chat', 'presence']);
+}
+```
+
+Also available: `sendMessage`, `history`, `presence`, `startCall`, `getCall`,
+`endCall`, `registerPush`, `sendPush`, `revokeUser`, `revokeAll`,
+`checkKey`, and `Lyxvo\Realtime\Webhook::verify()` for signed webhooks.
+
+## CLI
+
+```
+php lyxvo serve [--host= --port= --workers=]
+php lyxvo routes
+php lyxvo make:controller Order
+php lyxvo route:cache | route:clear
+php lyxvo security:check [--offline]
+php lyxvo about
+```
+
+## Development
+
+```bash
+composer install
+cargo build -p lyxvo-server --release     # enables the end-to-end tests
+vendor/bin/phpunit
+vendor/bin/phpstan analyse
+cargo test && cargo clippy --all-targets
+```
+
+The PHP matcher and Lyxvo Native are checked against the same fixture
+(`tests/fixtures/routes.json`), so they always agree.
+
+## License
+
+[MIT](LICENSE) © Lyxvo
