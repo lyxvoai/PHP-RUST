@@ -7,6 +7,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+readme = "README.md"
+keywords = ["router", "http", "trie", "lyxvo", "php"]
+categories = ["web-programming::http-server", "data-structures"]
+homepage = "https://lyxvo.ai"
 
 [dependencies]
 percent-encoding = "2"
