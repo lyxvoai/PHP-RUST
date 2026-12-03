@@ -5,8 +5,8 @@ Rust handles the network, static files and route matching. Realtime chat,
 presence, calls and push come built in through Lyxvo Realtime.
 
 > Status: **0.1, early preview.** Core HTTP, routing, container, CLI, Lyxvo
-> Server, Lyxvo Validator, Lyxvo View, Lyxvo DB, Lyxvo Auth and Lyxvo Realtime
-> work and are tested. Lyxvo Queue and the rest of the roadmap are not built yet.
+> Server, Lyxvo Validator, Lyxvo View, Lyxvo DB, Lyxvo Auth, Lyxvo Queue and Lyxvo
+> Realtime work and are tested. The rest of the roadmap is not built yet.
 
 ```php
 use Lyxvo\Routing\Attribute\{Get, Post, Prefix};
@@ -44,10 +44,11 @@ final class OrderController
 | **Lyxvo View** | `.lyxvo` templates: auto-escaping, layouts and blocks, compiled to PHP and cached | PHP |
 | **Lyxvo DB** | SQLite, MySQL/MariaDB, PostgreSQL: query builder, typed models, SQL migrations | PHP (PDO) |
 | **Lyxvo Auth** | Sessions, sign-in, API tokens, rate limiting; `make:auth` scaffolds it all | PHP |
+| **Lyxvo Queue** | Background jobs: database queue, retries with backoff, failed-job tools | PHP |
 | **Lyxvo Realtime** | Chat, presence, live location, calls, push, signed webhooks via the [Lyxvo Realtime API](https://lyxvo.ai/docs/realtime/) | PHP |
 | `lyxvo-router` | The route matcher as a Rust crate ([crates.io](https://crates.io/crates/lyxvo-router)) | Rust |
 
-Planned: Lyxvo Queue, Lyxvo Schedule, Lyxvo Cache, Lyxvo Mail,
+Planned: Lyxvo Schedule, Lyxvo Cache, Lyxvo Mail,
 Lyxvo Debug, Lyxvo Docker, Lyxvo Starter kits, Lyxvo Shell, Lyxvo Format.
 
 ## Requirements
@@ -273,6 +274,40 @@ public function index(Request $request, Auth $auth): array
   Tokens carry abilities (`$auth->can($request, 'orders:write')`) and can expire.
 - `Auth` keeps no state between requests, so it is safe in long-running workers.
 
+## Lyxvo Queue
+
+```php
+use Lyxvo\Queue\Job;
+use Lyxvo\Queue\Attribute\Retry;
+
+#[Retry(times: 3, backoff: [10, 60])]
+final class SendWelcomeMail implements Job
+{
+    public function __construct(public int $userId) {}
+
+    public function handle(Mailer $mailer): void   // services are injected
+    {
+        // ...
+    }
+}
+
+$queue->push(new SendWelcomeMail($user->id));            // inject Lyxvo\Queue\Queue
+$queue->push(new BuildReport($id), delay: 300);
+```
+
+```bash
+php lyxvo queue:install && php lyxvo migrate
+php lyxvo queue:work --queue=high,default     # stops cleanly on SIGTERM
+php lyxvo queue:failed | queue:retry <id|all> | queue:forget <id|all>
+```
+
+- Jobs are stored as **JSON**, never PHP-serialized; only classes implementing
+  `Job` are ever built from stored data, so a tampered row cannot create
+  arbitrary objects.
+- Many workers can share the queue: a job is claimed with a conditional
+  `UPDATE`. A crashed worker's job is picked up again after `--timeout`.
+- `QUEUE_DRIVER=sync` runs jobs immediately (local development, tests).
+
 ## Middleware
 
 ```php
@@ -344,6 +379,7 @@ php lyxvo view:clear
 php lyxvo make:migration create_orders
 php lyxvo migrate | migrate:status
 php lyxvo make:auth
+php lyxvo queue:install | queue:work | queue:failed | queue:retry | queue:forget
 php lyxvo security:check [--offline]
 php lyxvo about
 ```
