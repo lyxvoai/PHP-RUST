@@ -4,12 +4,15 @@
 #
 #   bench/run.sh [server-binary] [seconds] [connections]
 #
+# Uses the `hybrid` example (Rust + PHP routes) when built, else lyxvo-server.
 # Prints a Markdown table. Numbers depend on the machine; compare runs on
 # the same machine only. The load generator shares the CPU with the server.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-SERVER="${1:-$REPO/target/release/lyxvo-server}"
+DEFAULT="$REPO/target/release/examples/hybrid"
+[ -x "$DEFAULT" ] || DEFAULT="$REPO/target/release/lyxvo-server"
+SERVER="${1:-}"; [ -n "$SERVER" ] || SERVER="$DEFAULT"
 SECONDS_PER_RUN="${2:-8}"
 CONNECTIONS="${3:-64}"
 PORT="${LYXVO_BENCH_PORT:-18190}"
@@ -56,6 +59,9 @@ echo "| Endpoint | Req/s | 2xx/3xx | p50 ms | p99 ms |"
 echo "|---|---:|---:|---:|---:|"
 run "static small.json (Rust)" /small.json
 run "static app.css, br (Rust)" /app.css "accept-encoding: br"
+if [ "$(basename "$SERVER")" = hybrid ]; then
+    run "/api/rust/7 JSON (Rust route, same app)" /api/rust/7
+fi
 run "/health JSON (PHP worker)" /health
 run "/ page, rendered by PHP every time" / "cookie: lyxvo_session=$(printf 'a%.0s' $(seq 64))"
 run "/ page with #[Cache] (Lyxvo Edge Cache)" /
