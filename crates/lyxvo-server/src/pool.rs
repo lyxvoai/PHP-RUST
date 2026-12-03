@@ -5,7 +5,7 @@
 //! timeout, or when it crashes, so a leak or a fatal error never takes the
 //! server down.
 
-use crate::protocol::{self, Ready, WireRequest, WireResponse, MAX_BODY, MAX_META};
+use crate::protocol::{self, MAX_BODY, MAX_META, Ready, WireRequest, WireResponse};
 use bytes::Bytes;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -63,18 +63,42 @@ impl Worker {
             .map_err(|e| format!("cannot start `{} {}`: {e}", cfg.php, cfg.script.display()))?;
         let stdin = BufWriter::new(child.stdin.take().expect("piped stdin"));
         let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
-        let frame = timeout(cfg.boot_timeout, protocol::read_frame(&mut stdout, MAX_META))
-            .await
-            .map_err(|_| format!("worker {id} did not report ready within {:?}", cfg.boot_timeout))?
-            .map_err(|e| format!("worker {id} exited during boot ({e}); see the error printed above"))?;
-        let ready: Ready = serde_json::from_slice(&frame).map_err(|e| format!("worker {id}: bad ready frame: {e}"))?;
+        let frame = timeout(
+            cfg.boot_timeout,
+            protocol::read_frame(&mut stdout, MAX_META),
+        )
+        .await
+        .map_err(|_| {
+            format!(
+                "worker {id} did not report ready within {:?}",
+                cfg.boot_timeout
+            )
+        })?
+        .map_err(|e| {
+            format!("worker {id} exited during boot ({e}); see the error printed above")
+        })?;
+        let ready: Ready = serde_json::from_slice(&frame)
+            .map_err(|e| format!("worker {id}: bad ready frame: {e}"))?;
         if !ready.ready {
             return Err(format!("worker {id} reported not ready"));
         }
-        Ok((Self { id, _child: child, stdin, stdout, served: 0 }, ready))
+        Ok((
+            Self {
+                id,
+                _child: child,
+                stdin,
+                stdout,
+                served: 0,
+            },
+            ready,
+        ))
     }
 
-    async fn call(&mut self, req: &WireRequest, body: &[u8]) -> std::io::Result<(WireResponse, Bytes)> {
+    async fn call(
+        &mut self,
+        req: &WireRequest,
+        body: &[u8],
+    ) -> std::io::Result<(WireResponse, Bytes)> {
         let meta = serde_json::to_vec(req)?;
         protocol::write_frame(&mut self.stdin, &meta).await?;
         protocol::write_frame(&mut self.stdin, body).await?;
@@ -133,7 +157,11 @@ impl Pool {
         });
     }
 
-    pub async fn dispatch(self: &Arc<Self>, req: &WireRequest, body: &[u8]) -> Result<(WireResponse, Bytes), DispatchError> {
+    pub async fn dispatch(
+        self: &Arc<Self>,
+        req: &WireRequest,
+        body: &[u8],
+    ) -> Result<(WireResponse, Bytes), DispatchError> {
         let mut worker = timeout(self.cfg.request_timeout, self.rx.recv())
             .await
             .map_err(|_| DispatchError::Busy)?
@@ -142,7 +170,11 @@ impl Pool {
             Ok(Ok(out)) => {
                 worker.served += 1;
                 if worker.served >= self.cfg.max_requests {
-                    tracing::debug!(worker = worker.id, "recycling worker after {} requests", worker.served);
+                    tracing::debug!(
+                        worker = worker.id,
+                        "recycling worker after {} requests",
+                        worker.served
+                    );
                     drop(worker);
                     self.respawn();
                 } else {
@@ -157,7 +189,11 @@ impl Pool {
                 Err(DispatchError::Crashed)
             }
             Err(_) => {
-                tracing::error!(worker = worker.id, "worker timed out after {:?}; restarting it", self.cfg.request_timeout);
+                tracing::error!(
+                    worker = worker.id,
+                    "worker timed out after {:?}; restarting it",
+                    self.cfg.request_timeout
+                );
                 drop(worker);
                 self.respawn();
                 Err(DispatchError::Timeout)

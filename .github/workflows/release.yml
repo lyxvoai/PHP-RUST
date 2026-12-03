@@ -1,0 +1,109 @@
+name: Release
+
+# Push a tag like v0.1.0 to build Lyxvo Server and Lyxvo Native, attach them
+# to a GitHub release, and publish the Rust crates to crates.io.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  server:
+    name: Lyxvo Server (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, file: lyxvo-server }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, file: lyxvo-server }
+          - { os: macos-latest, target: aarch64-apple-darwin, file: lyxvo-server }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, file: lyxvo-server.exe }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build -p lyxvo-server --release --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.file }}" dist/
+          cp LICENSE README.md dist/
+          tar -czf "lyxvo-server-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.target }}
+          path: lyxvo-server-*.tar.gz
+
+  native:
+    name: Lyxvo Native (PHP ${{ matrix.php }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.6"]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install LLVM 18 for PHP bindings (bindgen)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 libclang-18-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
+      - run: cargo build -p lyxvo-native --release
+      - name: Package
+        run: |
+          arch="$(uname -m)"
+          cp target/release/liblyxvo.so "lyxvo-native-${{ github.ref_name }}-php${{ matrix.php }}-linux-${arch}.so"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.os }}-${{ matrix.php }}
+          path: lyxvo-native-*.so
+
+  release:
+    name: GitHub release
+    needs: [server, native]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: (cd dist && sha256sum * > SHA256SUMS)
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+  crates:
+    name: Publish crates
+    needs: [release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Publish (skips versions already on crates.io)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          for crate in lyxvo-router lyxvo-server; do
+            version="$(cargo pkgid -p "$crate" | sed 's/.*[#@]//')"
+            if curl -sf -A "lyxvo-release" "https://crates.io/api/v1/crates/$crate/$version" >/dev/null; then
+              echo "$crate $version is already published"
+            else
+              cargo publish -p "$crate"
+            fi
+          done

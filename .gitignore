@@ -2,8 +2,10 @@
 /vendor/
 /composer.lock
 /.phpunit.cache/
-/tests/app/bootstrap/cache/*.php
+/skeleton/bootstrap/cache/*.php
 .env
 *.so
 *.dll
 *.dylib
+/composer.local.json
+/composer.local.lock

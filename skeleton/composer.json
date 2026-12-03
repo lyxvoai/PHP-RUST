@@ -1,0 +1,25 @@
+{
+    "name": "lyxvo/starter",
+    "description": "Lyxvo Starter: a new Lyxvo application.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.6.0",
+        "lyxvo/framework": "^0.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/"
+        }
+    },
+    "scripts": {
+        "post-create-project-cmd": [
+            "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
+        ]
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

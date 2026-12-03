@@ -120,7 +120,7 @@ final class Response
     /**
      * Add a cookie with safe defaults: HttpOnly, Secure, SameSite=Lax.
      *
-     * @param 'Lax'|'Strict'|'None' $sameSite
+     * @param string $sameSite Lax, Strict or None
      */
     #[\NoDiscard('Response is immutable; use the returned copy.')]
     public function withCookie(

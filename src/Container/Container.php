@@ -49,10 +49,17 @@ final class Container implements ContainerInterface
         $this->instances[$id] = $value;
     }
 
-    /** Bind an interface (or any id) to a concrete class. */
+    /**
+     * Bind an interface (or any id) to a concrete class.
+     *
+     * @param class-string $concrete
+     */
     public function bind(string $id, string $concrete, bool $shared = true): void
     {
-        $this->set($id, static fn (Container $c): object => $c->make($concrete), $shared);
+        if (!class_exists($concrete)) {
+            throw new NotFoundException("Class \"{$concrete}\" does not exist.");
+        }
+        $this->set($id, static fn (Container $c): object => $c->build($concrete), $shared);
     }
 
     public function has(string $id): bool
@@ -67,10 +74,10 @@ final class Container implements ContainerInterface
         }
         $def = $this->definitions[$id] ?? null;
         if ($def === null) {
-            if (!class_exists($id)) {
-                throw new NotFoundException("Nothing is registered as \"{$id}\" and no class has that name.");
+            if (class_exists($id)) {
+                return $this->instances[$id] = $this->build($id);
             }
-            return $this->instances[$id] = $this->make($id);
+            throw new NotFoundException("Nothing is registered as \"{$id}\" and no class has that name.");
         }
         $value = $this->guard($id, fn (): mixed => ($def['factory'])($this));
         if ($def['shared']) {
@@ -88,6 +95,19 @@ final class Container implements ContainerInterface
      * @return T
      */
     public function make(string $class, array $parameters = []): object
+    {
+        $object = $this->build($class, $parameters);
+        if (!$object instanceof $class) {
+            throw new ContainerException("Built object is not a {$class}.");
+        }
+        return $object;
+    }
+
+    /**
+     * @param class-string $class
+     * @param array<string, mixed> $parameters
+     */
+    private function build(string $class, array $parameters = []): object
     {
         return $this->guard($class, function () use ($class, $parameters): object {
             if (!class_exists($class)) {

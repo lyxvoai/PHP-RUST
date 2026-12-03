@@ -39,7 +39,10 @@ pub async fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
             _ => return None,
         }
     }
-    if out.extension().is_some_and(|e| e.eq_ignore_ascii_case("php") || e.eq_ignore_ascii_case("phar")) {
+    if out
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("php") || e.eq_ignore_ascii_case("phar"))
+    {
         return None;
     }
     let real = tokio::fs::canonicalize(&out).await.ok()?;
@@ -53,7 +56,11 @@ pub async fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
 pub async fn serve(path: &Path, req_headers: &HeaderMap) -> io::Result<Response<Body>> {
     let file = tokio::fs::File::open(path).await?;
     let meta = file.metadata().await?;
-    let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
     let etag = format!("\"{:x}-{:x}\"", mtime, meta.len());
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let builder = Response::builder()
@@ -64,7 +71,10 @@ pub async fn serve(path: &Path, req_headers: &HeaderMap) -> io::Result<Response<
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.split(',').any(|t| t.trim() == etag || t.trim() == "*"))
     {
-        return Ok(builder.status(StatusCode::NOT_MODIFIED).body(empty()).unwrap());
+        return Ok(builder
+            .status(StatusCode::NOT_MODIFIED)
+            .body(empty())
+            .unwrap());
     }
     let stream = ReaderStream::new(file).map_ok(Frame::data);
     Ok(builder
@@ -75,11 +85,15 @@ pub async fn serve(path: &Path, req_headers: &HeaderMap) -> io::Result<Response<
 }
 
 pub fn empty() -> Body {
-    http_body_util::Empty::new().map_err(|never| match never {}).boxed()
+    http_body_util::Empty::new()
+        .map_err(|never| match never {})
+        .boxed()
 }
 
 pub fn full(b: impl Into<Bytes>) -> Body {
-    http_body_util::Full::new(b.into()).map_err(|never| match never {}).boxed()
+    http_body_util::Full::new(b.into())
+        .map_err(|never| match never {})
+        .boxed()
 }
 
 #[cfg(test)]
@@ -96,7 +110,18 @@ mod tests {
         let root = std::fs::canonicalize(&dir).unwrap();
         assert!(resolve(&root, "/css/app.css").await.is_some());
         assert!(resolve(&root, "/css/%61pp.css").await.is_some());
-        for bad in ["/.env", "/%2eenv", "/../etc/passwd", "/css/..%2f..%2fetc/passwd", "/index.php", "/INDEX.PHP", "/css", "/", "/a%00b", "/css\\app.css"] {
+        for bad in [
+            "/.env",
+            "/%2eenv",
+            "/../etc/passwd",
+            "/css/..%2f..%2fetc/passwd",
+            "/index.php",
+            "/INDEX.PHP",
+            "/css",
+            "/",
+            "/a%00b",
+            "/css\\app.css",
+        ] {
             assert!(resolve(&root, bad).await.is_none(), "{bad} must be refused");
         }
         std::fs::remove_dir_all(dir).unwrap();

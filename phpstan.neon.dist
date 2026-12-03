@@ -1,0 +1,8 @@
+parameters:
+    level: 8
+    phpVersion: 80600
+    paths:
+        - src
+        - skeleton/app
+    scanFiles:
+        - stubs/lyxvo-native.php

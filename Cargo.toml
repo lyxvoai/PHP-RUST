@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lyxvo-router", "crates/lyxvo-server", "crates/lyxvo-ext"]
+members = ["crates/lyxvo-router", "crates/lyxvo-server", "crates/lyxvo-native"]
 default-members = ["crates/lyxvo-router", "crates/lyxvo-server"]
 
 [workspace.package]
@@ -8,7 +8,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 authors = ["Lyxvo"]
-repository = "https://github.com/lyxvoai/Lyxvo-framework-php-rust"
+repository = "https://github.com/lyxvoai/PHP-RUST"
 rust-version = "1.85"
 
 [workspace.dependencies]

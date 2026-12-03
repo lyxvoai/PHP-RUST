@@ -26,8 +26,8 @@
     },
     "suggest": {
         "ext-curl": "Faster HTTP client for the Lyxvo Realtime plugin",
-        "ext-pcntl": "Lets `lyx serve` hand the process over to lyxvo-server",
-        "ext-lyxvo": "Native Rust router (build with `cargo build -p lyxvo-ext --release`)"
+        "ext-pcntl": "Lets `lyxvo serve` hand the process over to lyxvo-server",
+        "ext-lyxvo": "Native Rust router (build with `cargo build -p lyxvo-native --release`)"
     },
     "autoload": {
         "psr-4": {
@@ -37,11 +37,11 @@
     "autoload-dev": {
         "psr-4": {
             "Lyxvo\\Tests\\": "tests/",
-            "App\\": "tests/app/app/"
+            "App\\": "skeleton/app/"
         }
     },
     "bin": [
-        "bin/lyx"
+        "bin/lyxvo"
     ],
     "scripts": {
         "test": "phpunit",

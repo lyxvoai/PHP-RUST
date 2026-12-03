@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust (router, server)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy -p lyxvo-router -p lyxvo-server --all-targets -- -D warnings
+      - run: cargo test -p lyxvo-router -p lyxvo-server
+
+  php:
+    name: PHP ${{ matrix.php }} (${{ matrix.native && 'with' || 'without' }} Lyxvo Native)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.6"]
+        native: [true, false]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, curl
+          tools: composer
+          coverage: none
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Lyxvo Server (for the end-to-end tests)
+        run: cargo build -p lyxvo-server --release
+      - name: Install LLVM 18 for PHP bindings (bindgen)
+        if: matrix.native
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 libclang-18-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
+      - name: Build and enable Lyxvo Native
+        if: matrix.native
+        run: |
+          cargo build -p lyxvo-native --release
+          echo "extension=$PWD/target/release/liblyxvo.so" | sudo tee "$(php -r 'echo PHP_CONFIG_FILE_SCAN_DIR;')/99-lyxvo.ini"
+          php -r 'exit(extension_loaded("lyxvo") ? 0 : 1);'
+      - run: composer install --no-interaction --no-progress
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+      - name: PHPUnit
+        run: vendor/bin/phpunit
+      - name: Dependency audit
+        run: composer audit
