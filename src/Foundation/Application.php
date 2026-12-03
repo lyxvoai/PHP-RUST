@@ -7,6 +7,7 @@ namespace Lyxvo\Foundation;
 use Lyxvo\Config\Config;
 use Lyxvo\Config\Env;
 use Lyxvo\Container\Container;
+use Lyxvo\Database\DatabaseProvider;
 use Lyxvo\Http\HttpException;
 use Lyxvo\Http\Middleware\CrossOriginProtection;
 use Lyxvo\Http\Middleware\Middleware;
@@ -15,9 +16,9 @@ use Lyxvo\Http\Middleware\SecurityHeaders;
 use Lyxvo\Http\Request;
 use Lyxvo\Http\Response;
 use Lyxvo\Realtime\RealtimeProvider;
-use Lyxvo\View\ViewProvider;
 use Lyxvo\Routing\AttributeLoader;
 use Lyxvo\Routing\Router;
+use Lyxvo\View\ViewProvider;
 
 /**
  * The Lyxvo application: boots once, then handles many requests.
@@ -32,7 +33,7 @@ final class Application
     public const string VERSION = '0.1.0';
 
     /** Built-in plugins, registered before the app's own providers. */
-    private const array CORE_PROVIDERS = [RealtimeProvider::class, ViewProvider::class];
+    private const array CORE_PROVIDERS = [DatabaseProvider::class, ViewProvider::class, RealtimeProvider::class];
 
     public readonly Container $container;
     public readonly Router $router;
